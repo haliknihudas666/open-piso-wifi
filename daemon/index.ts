@@ -14,7 +14,13 @@ import {
   type RouterConfig,
   type ShieldApplyConfig,
 } from './services/router-controller.js';
-import { TelegramBotService } from './services/telegram-bot.js';
+import {
+  TelegramBotService,
+  escapeTelegramMarkdown,
+  getZonedDateParts,
+  resolveReportTimeZone,
+  type DailySalesReport,
+} from './services/telegram-bot.js';
 import { CloudflareTunnelService } from './services/cloudflare-tunnel.js';
 import { SerialCoinBridge } from './services/serial-coin-bridge.js';
 
@@ -472,14 +478,21 @@ export function engageStormShield(durationSeconds = 90, reason?: string): number
 }
 
 // --- Sales & Cashbox Telemetry State ---
+const reportTimeZone = resolveReportTimeZone();
 let todaySalesTotal = 0;
 let todayTxCount = 0;
 let cashBoxAmount = 0;
-let lastDayRecorded = new Date().toDateString();
+let lastDayRecorded = getZonedDateParts(new Date(), reportTimeZone).dateStr;
+let previousDaySales: { date: string; totalAmount: number; transactionCount: number } | null = null;
 
 function checkDayRollover() {
-  const currentDay = new Date().toDateString();
+  const currentDay = getZonedDateParts(new Date(), reportTimeZone).dateStr;
   if (currentDay !== lastDayRecorded) {
+    previousDaySales = {
+      date: lastDayRecorded,
+      totalAmount: todaySalesTotal,
+      transactionCount: todayTxCount,
+    };
     todaySalesTotal = 0;
     todayTxCount = 0;
     lastDayRecorded = currentDay;
@@ -844,7 +857,7 @@ export function handleIncomingPulse(bcmPin: number, nowOverride?: number): boole
       `[HARDWARE] 🪙 Coin train settled: ₱${totalValue}${breakdownText} (${pulseCount} pulses x ${activePulseMultiplier} in ${trainMs}ms). Total pending: ₱${pendingCoins}`
     );
 
-    telegramBot.notifyCoinInserted('Local GPIO Slot', totalValue, pendingCoins);
+    telegramBot.notifyCoinInserted(telegramBot.getLocationName('Local GPIO Slot'), totalValue, pendingCoins);
   }, 400);
 
   return true;
@@ -1129,7 +1142,7 @@ function bindSerialBridgeEvents() {
       breakdown,
     });
     console.log(`[SERIAL-BRIDGE] 🪙 Accepted ${pulses} pulse(s) x ${activePulseMultiplier} = ₱${totalValue}. Pending: ₱${pendingCoins}`);
-    telegramBot.notifyCoinInserted('USB Serial Bridge', totalValue, pendingCoins);
+    telegramBot.notifyCoinInserted(telegramBot.getLocationName('USB Serial Bridge'), totalValue, pendingCoins);
   });
 
   serialCoinBridge.on('tamper', ({ reason, widthMs }: { reason: string; widthMs?: number }) => {
@@ -1325,7 +1338,10 @@ app.post('/api/coins/simulate', (req: Request<{}, {}, { amount?: number; pulses?
   pendingCoins += addPulses;
   logCoinEvent({ timestamp: Date.now(), type: 'coin_detected', value: addPulses, rawPulseCount: addPulses });
   console.log(`[SIMULATOR] Injected ${addPulses} coin pulse(s). Total pending: ₱${pendingCoins}`);
-  telegramBot.notifyCoinInserted('Local Simulator', addPulses, pendingCoins);
+  const simLocation = telegramBot.hasCustomLocationName()
+    ? `${telegramBot.getLocationName()} (Simulator)`
+    : 'Local Simulator';
+  telegramBot.notifyCoinInserted(simLocation, addPulses, pendingCoins);
   res.json({ success: true, pulses: pendingCoins });
 });
 
@@ -1584,7 +1600,13 @@ app.post('/api/coinslots/pulse', verifySatelliteAuth, (req: Request, res: Respon
 
 // Test Telegram Bot alert
 app.post('/api/telegram/test', async (_req: Request, res: Response) => {
-  const ok = await telegramBot.sendNotification('🧪 *OpenPisoWiFi Test Alert*\n\nYour Telegram bot is successfully connected to your Piso-WiFi daemon!');
+  const locationLabel = escapeTelegramMarkdown(telegramBot.getLocationName());
+  const ok = await telegramBot.sendNotification(
+    `🧪 *OpenPisoWiFi Test Alert*\n\n` +
+    `• *Location:* ${locationLabel}\n` +
+    `• *Status:* Telegram bot is successfully connected to your Piso-WiFi daemon!`,
+    { skipDedupe: true }
+  );
   if (ok) {
     res.json({ success: true, message: 'Telegram alert sent successfully' });
   } else {
@@ -1592,17 +1614,58 @@ app.post('/api/telegram/test', async (_req: Request, res: Response) => {
   }
 });
 
+// Send End-of-Day sales report on demand
+app.post(
+  '/api/telegram/eod-report',
+  async (req: Request<{}, {}, { date?: string; period?: 'today' | 'yesterday' }>, res: Response) => {
+    const { date, period } = req.body || {};
+    const validDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : undefined;
+    const validPeriod = period === 'yesterday' ? 'yesterday' : 'today';
+
+    const ok = await telegramBot.sendEodSalesReport({
+      dateStr: validDate,
+      period: validPeriod,
+      isScheduled: false,
+    });
+
+    if (ok) {
+      res.json({
+        success: true,
+        message: 'End-of-Day sales report sent to Telegram.',
+        status: telegramBot.getStatus(),
+      });
+    } else {
+      res.status(400).json({
+        success: false,
+        message: 'Failed to send EOD sales report. Check Telegram Bot Token and Admin Chat ID.',
+      });
+    }
+  }
+);
+
 // Dynamic Telegram Bot Configuration (No .env editing required!)
-app.post('/api/telegram/config', async (req: Request<{}, {}, { token?: string; adminChatId?: string }>, res: Response) => {
-  const { token, adminChatId } = req.body;
-  telegramBot.updateConfig(token, adminChatId);
-  console.log(`[TELEGRAM] ⚙️ Bot configuration updated via API. Token: ${token ? 'provided' : 'none'}, Admin Chat ID: ${adminChatId || 'none'}`);
-  res.json({
-    success: true,
-    message: 'Telegram bot configuration updated',
-    status: telegramBot.getStatus(),
-  });
-});
+app.post(
+  '/api/telegram/config',
+  async (
+    req: Request<{}, {}, { token?: string; adminChatId?: string; locationName?: string; eodReportEnabled?: boolean }>,
+    res: Response
+  ) => {
+    const { token, adminChatId, locationName, eodReportEnabled } = req.body || {};
+    telegramBot.updateConfig(token, adminChatId, {
+      locationName,
+      eodReportEnabled: typeof eodReportEnabled === 'boolean' ? eodReportEnabled : undefined,
+    });
+    const status = telegramBot.getStatus();
+    console.log(
+      `[TELEGRAM] ⚙️ Bot configuration updated via API. Token: ${status.hasToken ? 'configured' : 'none'}, Admin Chat ID: ${status.adminChatId || 'none'}, Location: "${status.effectiveLocationName}", EOD 12AM: ${status.eodReportEnabled ? 'enabled' : 'disabled'}`
+    );
+    res.json({
+      success: true,
+      message: 'Telegram bot configuration updated',
+      status,
+    });
+  }
+);
 
 // Telegram Bot Status
 app.get('/api/telegram/status', (_req: Request, res: Response) => {
@@ -2041,7 +2104,7 @@ app.post('/api/authorize', async (req: Request<{}, {}, AuthorizeRequestBody>, re
   }
 
   const slotObj = slotId ? satelliteCoinslots.get(slotId) : undefined;
-  const slotName = slotObj ? slotObj.name : 'Main Coinslot';
+  const slotName = slotObj ? slotObj.name : telegramBot.getLocationName('Main Coinslot');
 
   // Instant notification to Telegram admin only for new sessions or explicit paid amounts
   if (notify !== false && (isNewSession === true || (typeof amount === 'number' && amount > 0))) {
@@ -2499,6 +2562,8 @@ export async function startDaemon(): Promise<void> {
       `Hardware Daemon running on http://${BIND_HOST}:${PORT} [GPIO Available: ${isHardwareGpioAvailable}] [Backend: ${activeGpioBackend}] [Router: ${router.getConfig().host}]`
     );
 
+    const portalPort = process.env.PORTAL_PORT || '3000';
+
     telegramBot.setStatsProvider({
       getTodaySales: () => {
         checkDayRollover();
@@ -2509,6 +2574,61 @@ export async function startDaemon(): Promise<void> {
         const collected = cashBoxAmount;
         cashBoxAmount = 0;
         return collected;
+      },
+      getDailySalesReport: async (dateStr: string): Promise<DailySalesReport | null> => {
+        try {
+          const res = await fetch(
+            `http://127.0.0.1:${portalPort}/api/telegram/eod-report?date=${encodeURIComponent(dateStr)}`,
+            {
+              headers: {
+                'Cache-Control': 'no-store',
+                'x-daemon-secret': process.env.DAEMON_API_SECRET || '',
+              },
+              signal: AbortSignal.timeout(4000),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { success?: boolean; report?: DailySalesReport };
+            if (data.success && data.report) {
+              return data.report;
+            }
+          }
+        } catch (err: any) {
+          console.warn('[TELEGRAM] Portal EOD report endpoint unreachable, using daemon memory fallback:', err?.message || err);
+        }
+
+        checkDayRollover();
+        if (previousDaySales && previousDaySales.date === dateStr) {
+          return {
+            date: dateStr,
+            totalRevenue: previousDaySales.totalAmount,
+            totalTransactions: previousDaySales.transactionCount,
+            coinRevenue: previousDaySales.totalAmount,
+            coinTransactions: previousDaySales.transactionCount,
+            voucherRevenue: 0,
+            voucherTransactions: 0,
+            uniqueCustomers: 0,
+            uncollectedCashBox: cashBoxAmount,
+            source: 'daemon_memory',
+          };
+        }
+
+        if (lastDayRecorded === dateStr) {
+          return {
+            date: dateStr,
+            totalRevenue: todaySalesTotal,
+            totalTransactions: todayTxCount,
+            coinRevenue: todaySalesTotal,
+            coinTransactions: todayTxCount,
+            voucherRevenue: 0,
+            voucherTransactions: 0,
+            uniqueCustomers: 0,
+            uncollectedCashBox: cashBoxAmount,
+            source: 'daemon_memory',
+          };
+        }
+
+        return null;
       },
       getSlotsStatus: () => {
         const now = Date.now();
@@ -2577,11 +2697,9 @@ export async function startDaemon(): Promise<void> {
       setTimeout(() => bootstrapTunnelFromPortal(1), 2500);
     }
 
-    // Bootstrap fallback: pull saved Telegram credentials from local Portal once ready
-    if (!telegramBot.getStatus().configured) {
-      const portalPort = process.env.PORTAL_PORT || '3000';
+    // Bootstrap sync: pull saved Telegram credentials, location name, and EOD settings from local Portal once ready
+    {
       const bootstrapTelegramFromPortal = async (attempt = 1) => {
-        if (telegramBot.getStatus().configured) return;
         try {
           const res = await fetch(`http://127.0.0.1:${portalPort}/api/telegram/config`, {
             headers: {
@@ -2591,17 +2709,38 @@ export async function startDaemon(): Promise<void> {
             signal: AbortSignal.timeout(3000),
           });
           if (res.ok) {
-            const data = (await res.json()) as { token?: string; adminChatId?: string };
-            if (data.token && data.adminChatId) {
-              console.log('[TELEGRAM] 🔄 Loaded saved Telegram credentials from Portal database on boot.');
-              telegramBot.updateConfig(data.token, data.adminChatId, { isBoot: true });
+            const data = (await res.json()) as {
+              token?: string;
+              adminChatId?: string;
+              locationName?: string;
+              eodReportEnabled?: boolean;
+            };
+            const hasCreds = Boolean(data.token && data.adminChatId);
+            const alreadyConfigured = telegramBot.getStatus().configured;
+            if (hasCreds) {
+              if (!alreadyConfigured) {
+                console.log('[TELEGRAM] 🔄 Loaded saved Telegram credentials from Portal database on boot.');
+              }
+              telegramBot.updateConfig(data.token, data.adminChatId, {
+                isBoot: !alreadyConfigured,
+                locationName: data.locationName,
+                eodReportEnabled: typeof data.eodReportEnabled === 'boolean' ? data.eodReportEnabled : undefined,
+              });
               return;
             }
+            if (data.locationName !== undefined || typeof data.eodReportEnabled === 'boolean') {
+              telegramBot.updateConfig(undefined, undefined, {
+                locationName: data.locationName,
+                eodReportEnabled: typeof data.eodReportEnabled === 'boolean' ? data.eodReportEnabled : undefined,
+              });
+              return;
+            }
+            return;
           }
         } catch {
           // Portal may still be starting up right after boot
         }
-        if (attempt < 15 && !telegramBot.getStatus().configured) {
+        if (attempt < 15) {
           setTimeout(() => bootstrapTelegramFromPortal(attempt + 1), 3000);
         }
       };

@@ -27,14 +27,20 @@ export async function GET(request: NextRequest) {
   await ensureSqlitePragmas();
 
   try {
-    const tokenSetting = await prisma.setting.findUnique({ where: { key: 'telegram_bot_token' } });
-    const chatSetting = await prisma.setting.findUnique({ where: { key: 'telegram_admin_chat_id' } });
+    const [tokenSetting, chatSetting, locationSetting, eodSetting] = await Promise.all([
+      prisma.setting.findUnique({ where: { key: 'telegram_bot_token' } }),
+      prisma.setting.findUnique({ where: { key: 'telegram_admin_chat_id' } }),
+      prisma.setting.findUnique({ where: { key: 'telegram_location_name' } }),
+      prisma.setting.findUnique({ where: { key: 'telegram_eod_report_enabled' } }),
+    ]);
 
     const token = tokenSetting?.value || '';
     const adminChatId = chatSetting?.value || '';
+    const locationName = locationSetting?.value || '';
+    const eodReportEnabled = eodSetting ? eodSetting.value !== 'false' : true;
 
     // Check daemon status
-    let daemonStatus: any = null;
+    let daemonStatus: Record<string, unknown> | null = null;
     let daemonOnline = false;
     try {
       const daemonRes = await fetch(`${DAEMON_URL}/api/telegram/status`, {
@@ -44,7 +50,7 @@ export async function GET(request: NextRequest) {
       });
       if (daemonRes.ok) {
         const dData = await daemonRes.json();
-        daemonStatus = dData.status;
+        daemonStatus = dData.status || null;
         daemonOnline = true;
       }
     } catch {}
@@ -53,10 +59,15 @@ export async function GET(request: NextRequest) {
       success: true,
       token: isDaemon ? token : '',
       adminChatId,
+      locationName,
+      eodReportEnabled,
       hasToken: Boolean(token),
       tokenMasked: maskSecret(token),
       daemonOnline,
-      isPolling: daemonStatus?.isPolling || false,
+      isPolling: Boolean(daemonStatus?.isPolling),
+      lastEodReportDate: typeof daemonStatus?.lastEodReportDate === 'string' ? daemonStatus.lastEodReportDate : null,
+      nextEodReportAt: typeof daemonStatus?.nextEodReportAt === 'string' ? daemonStatus.nextEodReportAt : null,
+      reportTimeZone: typeof daemonStatus?.reportTimeZone === 'string' ? daemonStatus.reportTimeZone : 'Asia/Manila',
     });
   } catch (error: any) {
     return NextResponse.json(
@@ -76,6 +87,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
     const adminChatId = typeof body.adminChatId === 'string' ? body.adminChatId.trim() : '';
+    const hasLocationField = typeof body.locationName === 'string';
+    const locationName = hasLocationField
+      ? body.locationName.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 64)
+      : undefined;
+    const hasEodField = typeof body.eodReportEnabled === 'boolean';
+    const eodReportEnabled = hasEodField ? Boolean(body.eodReportEnabled) : undefined;
 
     let effectiveToken = '';
     if (body.clearToken === true || body.clear_telegram_token === true) {
@@ -103,13 +120,42 @@ export async function POST(request: NextRequest) {
       create: { key: 'telegram_admin_chat_id', value: adminChatId },
     });
 
+    let effectiveLocationName = locationName;
+    if (hasLocationField) {
+      await prisma.setting.upsert({
+        where: { key: 'telegram_location_name' },
+        update: { value: locationName || '' },
+        create: { key: 'telegram_location_name', value: locationName || '' },
+      });
+    } else {
+      const existingLoc = await prisma.setting.findUnique({ where: { key: 'telegram_location_name' } });
+      effectiveLocationName = existingLoc?.value || '';
+    }
+
+    let effectiveEodEnabled = eodReportEnabled;
+    if (hasEodField) {
+      await prisma.setting.upsert({
+        where: { key: 'telegram_eod_report_enabled' },
+        update: { value: eodReportEnabled ? 'true' : 'false' },
+        create: { key: 'telegram_eod_report_enabled', value: eodReportEnabled ? 'true' : 'false' },
+      });
+    } else {
+      const existingEod = await prisma.setting.findUnique({ where: { key: 'telegram_eod_report_enabled' } });
+      effectiveEodEnabled = existingEod ? existingEod.value !== 'false' : true;
+    }
+
     // Notify daemon of live hot-reload
     let daemonNotified = false;
     try {
       const daemonRes = await fetch(`${DAEMON_URL}/api/telegram/config`, {
         method: 'POST',
         headers: daemonHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ token: effectiveToken, adminChatId }),
+        body: JSON.stringify({
+          token: effectiveToken,
+          adminChatId,
+          locationName: effectiveLocationName,
+          eodReportEnabled: effectiveEodEnabled,
+        }),
         signal: AbortSignal.timeout(2000),
       });
       if (daemonRes.ok) {
@@ -123,7 +169,9 @@ export async function POST(request: NextRequest) {
       success: true,
       hasToken: Boolean(effectiveToken),
       tokenMasked: maskSecret(effectiveToken),
-      message: 'Telegram credentials saved successfully.',
+      locationName: effectiveLocationName || '',
+      eodReportEnabled: effectiveEodEnabled,
+      message: 'Telegram configuration saved successfully.',
       daemonNotified,
     });
   } catch (error: any) {

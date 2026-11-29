@@ -26,6 +26,9 @@ import {
   Play,
   Square,
   RotateCw,
+  MapPin,
+  Clock,
+  BarChart3,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -103,8 +106,13 @@ export function CloudSyncCard() {
   const [hasToken, setHasToken] = useState(false);
   const [tokenMasked, setTokenMasked] = useState<string | null>(null);
   const [adminChatId, setAdminChatId] = useState('');
+  const [locationName, setLocationName] = useState('');
+  const [eodReportEnabled, setEodReportEnabled] = useState(true);
+  const [lastEodReportDate, setLastEodReportDate] = useState<string | null>(null);
+  const [reportTimeZone, setReportTimeZone] = useState('Asia/Manila');
   const [showToken, setShowToken] = useState(false);
   const [isSavingTelegram, setIsSavingTelegram] = useState(false);
+  const [isSendingEod, setIsSendingEod] = useState(false);
   const [isPollingActive, setIsPollingActive] = useState(false);
   const [showHelpGuide, setShowHelpGuide] = useState(false);
 
@@ -117,6 +125,16 @@ export function CloudSyncCard() {
         setTokenMasked(data.tokenMasked || null);
         if (data.adminChatId !== undefined) {
           setAdminChatId(data.adminChatId || '');
+        }
+        if (data.locationName !== undefined) {
+          setLocationName(data.locationName || '');
+        }
+        if (typeof data.eodReportEnabled === 'boolean') {
+          setEodReportEnabled(data.eodReportEnabled);
+        }
+        setLastEodReportDate(typeof data.lastEodReportDate === 'string' ? data.lastEodReportDate : null);
+        if (typeof data.reportTimeZone === 'string' && data.reportTimeZone) {
+          setReportTimeZone(data.reportTimeZone);
         }
         setIsPollingActive(Boolean(data.isPolling));
       }
@@ -248,8 +266,16 @@ export function CloudSyncCard() {
     try {
       const trimmedToken = botToken.trim();
       const trimmedChatId = adminChatId.trim();
-      const payload: { adminChatId: string; token?: string } = {
+      const trimmedLocation = locationName.trim();
+      const payload: {
+        adminChatId: string;
+        locationName: string;
+        eodReportEnabled: boolean;
+        token?: string;
+      } = {
         adminChatId: trimmedChatId,
+        locationName: trimmedLocation,
+        eodReportEnabled,
       };
       if (trimmedToken) {
         payload.token = trimmedToken;
@@ -262,7 +288,7 @@ export function CloudSyncCard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setTelegramStatus('✅ Telegram bot credentials saved and synced to daemon!');
+        setTelegramStatus('✅ Telegram bot settings saved and synced to daemon!');
         if (trimmedToken) {
           setBotToken('');
           setHasToken(true);
@@ -270,10 +296,10 @@ export function CloudSyncCard() {
         setIsPollingActive(Boolean((trimmedToken || hasToken) && trimmedChatId));
         await refreshTelegramConfig();
       } else {
-        setTelegramStatus(`❌ ${data.message || data.error || 'Failed to save Telegram credentials'}`);
+        setTelegramStatus(`❌ ${data.message || data.error || 'Failed to save Telegram settings'}`);
       }
     } catch (err: any) {
-      setTelegramStatus(`❌ Error saving Telegram credentials: ${err.message}`);
+      setTelegramStatus(`❌ Error saving Telegram settings: ${err.message}`);
     } finally {
       setIsSavingTelegram(false);
     }
@@ -294,6 +320,29 @@ export function CloudSyncCard() {
       setTelegramStatus('⚠️ Telegram test endpoint unreachable. Verify daemon is running.');
     } finally {
       setIsSendingTelegram(false);
+    }
+  };
+
+  const handleSendEodReportNow = async () => {
+    setIsSendingEod(true);
+    setTelegramStatus(null);
+    try {
+      const res = await fetch('/api/telegram/eod-report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ period: 'today' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setTelegramStatus('✅ EOD sales report sent! Check your Telegram app.');
+        await refreshTelegramConfig();
+      } else {
+        setTelegramStatus(`⚠️ ${data.message || 'Ensure Bot Token and Admin Chat ID are saved above.'}`);
+      }
+    } catch {
+      setTelegramStatus('⚠️ EOD report endpoint unreachable. Verify daemon is running.');
+    } finally {
+      setIsSendingEod(false);
     }
   };
 
@@ -551,6 +600,47 @@ export function CloudSyncCard() {
               />
             </div>
 
+            {/* Configurable Location Name Input */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="telegram-location-name"
+                className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between gap-2"
+              >
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  Location Name:
+                </span>
+                <span className="text-[10px] text-neutral-500 font-mono">Replaces &quot;Local GPIO Slot&quot;</span>
+              </label>
+              <Input
+                id="telegram-location-name"
+                type="text"
+                maxLength={64}
+                placeholder="e.g. Store Wifi (default: Local GPIO Slot)"
+                value={locationName}
+                onChange={(e) => setLocationName(e.target.value)}
+                className="font-mono text-xs py-2"
+              />
+            </div>
+
+            {/* Daily 12:00 AM EOD Sales Report Setting */}
+            <div className="p-3 bg-neutral-50 dark:bg-neutral-800/80 border-2 border-black rounded-xl space-y-1.5">
+              <label className="flex items-center gap-2 text-xs font-bold text-neutral-800 dark:text-neutral-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={eodReportEnabled}
+                  onChange={(e) => setEodReportEnabled(e.target.checked)}
+                  className="w-4 h-4 rounded border-2 border-black accent-amber-400"
+                />
+                <Clock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span>Auto-send EOD Sales Report daily at 12:00 AM</span>
+              </label>
+              <p className="text-[11px] font-mono text-neutral-600 dark:text-neutral-400 pl-6">
+                Schedule: 12:00 AM ({reportTimeZone})
+                {lastEodReportDate ? ` • Last sent: ${lastEodReportDate}` : ''}
+              </p>
+            </div>
+
             {/* Status Feedback */}
             {telegramStatus && (
               <p className="text-xs font-mono p-2.5 bg-neutral-100 dark:bg-neutral-800 border-2 border-black rounded-lg">
@@ -559,22 +649,34 @@ export function CloudSyncCard() {
             )}
 
             {/* Actions Grid */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-3">
+                <Button
+                  onClick={handleSaveTelegram}
+                  disabled={isSavingTelegram}
+                  className="font-bold bg-[#ffe17c] hover:bg-[#ffd850] text-black border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] flex items-center justify-center gap-1.5 text-xs py-2.5"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {isSavingTelegram ? 'Saving...' : 'Save & Connect'}
+                </Button>
+                <Button
+                  onClick={handleSendTestTelegram}
+                  disabled={isSendingTelegram || (!botToken.trim() && !hasToken)}
+                  className="font-bold bg-sky-400 hover:bg-sky-500 text-black border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] flex items-center justify-center gap-1.5 text-xs py-2.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {isSendingTelegram ? 'Testing...' : 'Send Test Alert'}
+                </Button>
+              </div>
               <Button
-                onClick={handleSaveTelegram}
-                disabled={isSavingTelegram}
-                className="font-bold bg-[#ffe17c] hover:bg-[#ffd850] text-black border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] flex items-center justify-center gap-1.5 text-xs py-2.5"
+                type="button"
+                variant="outline"
+                onClick={handleSendEodReportNow}
+                disabled={isSendingEod || (!botToken.trim() && !hasToken)}
+                className="w-full font-bold border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] flex items-center justify-center gap-1.5 text-xs py-2"
               >
-                <Save className="w-3.5 h-3.5" />
-                {isSavingTelegram ? 'Saving...' : 'Save & Connect'}
-              </Button>
-              <Button
-                onClick={handleSendTestTelegram}
-                disabled={isSendingTelegram || (!botToken.trim() && !hasToken)}
-                className="font-bold bg-sky-400 hover:bg-sky-500 text-black border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] flex items-center justify-center gap-1.5 text-xs py-2.5"
-              >
-                <Send className="w-3.5 h-3.5" />
-                {isSendingTelegram ? 'Testing...' : 'Send Test Alert'}
+                <BarChart3 className="w-3.5 h-3.5" />
+                {isSendingEod ? 'Sending EOD Report...' : 'Send EOD Sales Report Now'}
               </Button>
             </div>
 
@@ -584,6 +686,7 @@ export function CloudSyncCard() {
               <div className="text-neutral-700 dark:text-neutral-300 flex flex-wrap gap-1.5">
                 <span className="px-1.5 py-0.5 bg-white dark:bg-neutral-900 border rounded">/tunnel</span>
                 <span className="px-1.5 py-0.5 bg-white dark:bg-neutral-900 border rounded">/sales</span>
+                <span className="px-1.5 py-0.5 bg-white dark:bg-neutral-900 border rounded">/eod</span>
                 <span className="px-1.5 py-0.5 bg-white dark:bg-neutral-900 border rounded">/slots</span>
                 <span className="px-1.5 py-0.5 bg-white dark:bg-neutral-900 border rounded">/emptybox</span>
                 <span className="px-1.5 py-0.5 bg-white dark:bg-neutral-900 border rounded">/wan</span>

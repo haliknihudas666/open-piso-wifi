@@ -90,6 +90,8 @@ export async function GET(request: NextRequest) {
       has_telegram_token: Boolean(rawTelegramToken),
       telegram_token_masked: maskSecret(rawTelegramToken),
       telegram_admin_chat_id: settingsMap.telegram_admin_chat_id || "",
+      telegram_location_name: settingsMap.telegram_location_name || "",
+      telegram_eod_report_enabled: settingsMap.telegram_eod_report_enabled || "true",
       machine_id: settingsMap.machine_id || "openpiso-kiosk-1",
       // OpenPiso Shield Settings
       shield_owe_mode: settingsMap.shield_owe_mode || "owe_5g",
@@ -164,6 +166,8 @@ export async function POST(request: NextRequest) {
       "loyalty_milestones",
       // Non-secret Telegram & Machine fields
       "telegram_admin_chat_id",
+      "telegram_location_name",
+      "telegram_eod_report_enabled",
       "machine_id",
       // OpenPiso Shield non-secret settings
       "shield_owe_mode",
@@ -377,20 +381,40 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Hot-notify daemon of Telegram bot credentials (preserving stored token when blank/masked)
-    if (telegramTokenUpdated || body.telegram_admin_chat_id !== undefined) {
+    // Hot-notify daemon of Telegram bot credentials, location name, and EOD settings
+    if (
+      telegramTokenUpdated ||
+      body.telegram_admin_chat_id !== undefined ||
+      body.telegram_location_name !== undefined ||
+      body.telegram_eod_report_enabled !== undefined
+    ) {
       try {
-        const token =
-          (await prisma.setting.findUnique({ where: { key: "telegram_bot_token" } }))?.value || "";
+        const [tokenRow, chatRow, locationRow, eodRow] = await Promise.all([
+          prisma.setting.findUnique({ where: { key: "telegram_bot_token" } }),
+          prisma.setting.findUnique({ where: { key: "telegram_admin_chat_id" } }),
+          prisma.setting.findUnique({ where: { key: "telegram_location_name" } }),
+          prisma.setting.findUnique({ where: { key: "telegram_eod_report_enabled" } }),
+        ]);
+
+        const token = tokenRow?.value || "";
         const adminChatId =
           body.telegram_admin_chat_id !== undefined
             ? String(body.telegram_admin_chat_id)
-            : (await prisma.setting.findUnique({ where: { key: "telegram_admin_chat_id" } }))?.value || "";
+            : chatRow?.value || "";
+        const locationName =
+          body.telegram_location_name !== undefined
+            ? String(body.telegram_location_name).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 64)
+            : locationRow?.value || "";
+        const eodRaw =
+          body.telegram_eod_report_enabled !== undefined
+            ? String(body.telegram_eod_report_enabled)
+            : eodRow?.value ?? "true";
+        const eodReportEnabled = eodRaw !== "false";
 
         await fetch(`${DAEMON_URL}/api/telegram/config`, {
           method: "POST",
           headers: daemonHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ token, adminChatId }),
+          body: JSON.stringify({ token, adminChatId, locationName, eodReportEnabled }),
           signal: AbortSignal.timeout(2000),
         });
       } catch (tgErr) {

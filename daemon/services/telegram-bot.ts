@@ -18,6 +18,24 @@ import path from 'node:path';
 export interface TelegramBotConfig {
   token?: string;
   adminChatId?: string;
+  locationName?: string;
+  eodReportEnabled?: boolean;
+  reportTimeZone?: string;
+  configFilePath?: string;
+}
+
+export interface DailySalesReport {
+  date: string;
+  totalRevenue: number;
+  totalTransactions: number;
+  coinRevenue: number;
+  coinTransactions: number;
+  voucherRevenue: number;
+  voucherTransactions: number;
+  uniqueCustomers: number;
+  uncollectedCashBox: number;
+  activeSessions?: number;
+  source: 'database' | 'daemon_memory';
 }
 
 export interface ShieldAlertSummary {
@@ -33,6 +51,7 @@ export interface MachineStatsProvider {
   resetCashBox: () => number;
   getSlotsStatus: () => Array<{ id: string; name: string; ip: string; status: string; rssi?: number }>;
   isWanOnline: () => boolean;
+  getDailySalesReport?: (dateStr: string) => Promise<DailySalesReport | null>;
   getShieldStatus?: () => {
     stormShieldActive: boolean;
     stormShieldRemainingSec: number;
@@ -57,8 +76,143 @@ export interface TunnelControllerProvider {
   restart: () => Promise<TunnelStatusSummary>;
 }
 
-function escapeTelegramMarkdown(text: string): string {
+export const DEFAULT_LOCAL_LOCATION_NAME = 'Local GPIO Slot';
+const DEFAULT_REPORT_TIMEZONE = 'Asia/Manila';
+const EOD_MIDNIGHT_WINDOW_MINUTES = 15;
+const EOD_CHECK_INTERVAL_MS = 30_000;
+const EOD_RETRY_DELAY_MS = 60_000;
+const EOD_MAX_RETRIES = 10;
+
+export function escapeTelegramMarkdown(text: string): string {
   return text.replace(/([_*`\[])/g, '\\$1');
+}
+
+export function normalizeLocationName(value?: string | null): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 64);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+export function resolveReportTimeZone(preferred?: string | null): string {
+  const candidate = (preferred || process.env.EOD_REPORT_TIMEZONE || process.env.TZ || DEFAULT_REPORT_TIMEZONE).trim();
+  if (!candidate) return DEFAULT_REPORT_TIMEZONE;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+    return candidate;
+  } catch {
+    return DEFAULT_REPORT_TIMEZONE;
+  }
+}
+
+export interface ZonedDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  dateStr: string;
+}
+
+export function getZonedDateParts(date: Date, timeZone: string): ZonedDateParts {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = formatter.formatToParts(date);
+  const pick = (type: string) => parseInt(parts.find((p) => p.type === type)?.value || '0', 10) || 0;
+  const year = pick('year');
+  const month = pick('month');
+  const day = pick('day');
+  const rawHour = pick('hour');
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = pick('minute');
+  const second = pick('second');
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  return {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    second,
+    dateStr: `${year}-${pad2(month)}-${pad2(day)}`,
+  };
+}
+
+function shiftDateStr(dateStr: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return dateStr;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const shifted = new Date(Date.UTC(y, m - 1, d, 12, 0, 0) + deltaDays * 86_400_000);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+}
+
+export function getPreviousDateStr(dateStr: string): string {
+  return shiftDateStr(dateStr, -1);
+}
+
+export function getNextDateStr(dateStr: string): string {
+  return shiftDateStr(dateStr, 1);
+}
+
+export function getZonedMidnightUtcMs(dateStr: string, timeZone: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return Date.now();
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const targetWallUtc = Date.UTC(y, m - 1, d, 0, 0, 0);
+
+  let guess = targetWallUtc;
+  for (let i = 0; i < 2; i++) {
+    const p = getZonedDateParts(new Date(guess), timeZone);
+    const observedWallUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    const diff = observedWallUtc - targetWallUtc;
+    if (diff === 0) break;
+    guess -= diff;
+  }
+  return guess;
+}
+
+export function getMsUntilNextMidnight(now: Date, timeZone: string): number {
+  const todayStr = getZonedDateParts(now, timeZone).dateStr;
+  const tomorrowStr = getNextDateStr(todayStr);
+  const nextMidnightUtc = getZonedMidnightUtcMs(tomorrowStr, timeZone);
+  return Math.max(1000, nextMidnightUtc - now.getTime() + 2000);
+}
+
+export function formatReportDateLabel(dateStr: string, timeZone: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return dateStr;
+  const noonUtc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0));
+  try {
+    return new Intl.DateTimeFormat('en-PH', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(noonUtc);
+  } catch {
+    return dateStr;
+  }
+}
+
+interface PersistedTelegramConfig {
+  token?: string;
+  adminChatId?: string;
+  locationName?: string;
+  eodReportEnabled?: boolean;
+  lastEodReportDate?: string | null;
 }
 
 interface TelegramUpdate {
@@ -75,6 +229,11 @@ interface TelegramUpdate {
 export class TelegramBotService {
   private token: string | null = null;
   private adminChatId: string | null = null;
+  private locationName: string | null = null;
+  private eodReportEnabled = true;
+  private lastEodReportDate: string | null = null;
+  private eodInFlightDate: string | null = null;
+  private readonly reportTimeZone: string;
   private isPolling = false;
   private lastUpdateId = 0;
   private statsProvider: MachineStatsProvider | null = null;
@@ -82,30 +241,62 @@ export class TelegramBotService {
   private pollAbortController: AbortController | null = null;
   private bootNotifTimer: ReturnType<typeof setTimeout> | null = null;
   private tunnelNotifTimer: ReturnType<typeof setTimeout> | null = null;
+  private eodMidnightTimer: ReturnType<typeof setTimeout> | null = null;
+  private eodCheckInterval: ReturnType<typeof setInterval> | null = null;
+  private eodRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingTunnelNotification: { url: string; mode: 'quick' | 'named' } | null = null;
   private readonly configFilePath: string;
 
   constructor(config?: TelegramBotConfig) {
-    this.configFilePath = path.join(process.cwd(), '.telegram-config.json');
+    this.configFilePath = config?.configFilePath || path.join(process.cwd(), '.telegram-config.json');
+    this.reportTimeZone = resolveReportTimeZone(config?.reportTimeZone);
     const saved = this.loadPersistedConfig();
     this.token = config?.token || saved.token || process.env.TELEGRAM_BOT_TOKEN || null;
     this.adminChatId = config?.adminChatId || saved.adminChatId || process.env.TELEGRAM_ADMIN_CHAT_ID || null;
+    this.locationName = normalizeLocationName(
+      config?.locationName !== undefined
+        ? config.locationName
+        : saved.locationName ?? process.env.TELEGRAM_LOCATION_NAME ?? null
+    );
+    const envEod = process.env.TELEGRAM_EOD_REPORT_ENABLED;
+    if (typeof config?.eodReportEnabled === 'boolean') {
+      this.eodReportEnabled = config.eodReportEnabled;
+    } else if (typeof saved.eodReportEnabled === 'boolean') {
+      this.eodReportEnabled = saved.eodReportEnabled;
+    } else if (envEod !== undefined) {
+      this.eodReportEnabled = envEod.trim().toLowerCase() !== 'false';
+    } else {
+      this.eodReportEnabled = true;
+    }
+    this.lastEodReportDate = saved.lastEodReportDate || null;
   }
 
-  private loadPersistedConfig(): { token: string | null; adminChatId: string | null } {
+  private loadPersistedConfig(): {
+    token: string | null;
+    adminChatId: string | null;
+    locationName: string | null;
+    eodReportEnabled?: boolean;
+    lastEodReportDate: string | null;
+  } {
     try {
       if (fs.existsSync(this.configFilePath)) {
         const raw = fs.readFileSync(this.configFilePath, 'utf8');
-        const parsed = JSON.parse(raw) as { token?: string; adminChatId?: string };
+        const parsed = JSON.parse(raw) as PersistedTelegramConfig;
         return {
           token: parsed.token?.trim() || null,
           adminChatId: parsed.adminChatId?.trim() || null,
+          locationName: normalizeLocationName(parsed.locationName),
+          eodReportEnabled: typeof parsed.eodReportEnabled === 'boolean' ? parsed.eodReportEnabled : undefined,
+          lastEodReportDate:
+            typeof parsed.lastEodReportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastEodReportDate)
+              ? parsed.lastEodReportDate
+              : null,
         };
       }
     } catch (err: any) {
       console.warn('[TELEGRAM] Could not read persisted config:', err?.message || err);
     }
-    return { token: null, adminChatId: null };
+    return { token: null, adminChatId: null, locationName: null, lastEodReportDate: null };
   }
 
   private persistConfig() {
@@ -114,6 +305,9 @@ export class TelegramBotService {
         {
           token: this.token || '',
           adminChatId: this.adminChatId || '',
+          locationName: this.locationName || '',
+          eodReportEnabled: this.eodReportEnabled,
+          lastEodReportDate: this.lastEodReportDate,
           updatedAt: new Date().toISOString(),
         },
         null,
@@ -123,6 +317,18 @@ export class TelegramBotService {
     } catch (err: any) {
       console.warn('[TELEGRAM] Could not persist config to disk:', err?.message || err);
     }
+  }
+
+  public getLocationName(fallback: string = DEFAULT_LOCAL_LOCATION_NAME): string {
+    return this.locationName || fallback;
+  }
+
+  public hasCustomLocationName(): boolean {
+    return Boolean(this.locationName);
+  }
+
+  public getReportTimeZone(): string {
+    return this.reportTimeZone;
   }
 
   public setStatsProvider(provider: MachineStatsProvider) {
@@ -150,6 +356,7 @@ export class TelegramBotService {
     const modeLabel = mode === 'named' ? 'Named Tunnel' : 'Quick Tunnel (trycloudflare.com)';
     const msg =
       `🌐 *Remote Admin Tunnel Ready*\n\n` +
+      `• *Location:* ${escapeTelegramMarkdown(this.getLocationName())}\n` +
       `• *Mode:* ${modeLabel}\n` +
       `• *Admin Panel:* ${adminUrl}\n\n` +
       `🔒 Protected by your Admin PIN. Captive portal & coin APIs are blocked over the tunnel.`;
@@ -182,18 +389,119 @@ export class TelegramBotService {
     const bootLabel = options?.isBoot ? '🟢 *OpenPisoWiFi Machine Booted & Online*' : '🟢 *OpenPisoWiFi Daemon Online*';
     const message =
       `${bootLabel}\n\n` +
+      `• *Location:* ${escapeTelegramMarkdown(this.getLocationName())}\n` +
       `• *Host:* \`${host}\`\n` +
       `• *Portal:* http://${portalIp}/\n` +
+      `• *EOD Sales Report:* ${this.eodReportEnabled ? `Enabled (12:00 AM ${this.reportTimeZone})` : 'Disabled'}\n` +
       `• *Status:* Active and ready\n\n` +
       `Type /help for remote commands.`;
 
     this.sendBootNotificationWithRetry(message);
+    if (this.eodReportEnabled) {
+      this.startEodScheduler();
+    }
     if (this.pendingTunnelNotification) {
       const pending = this.pendingTunnelNotification;
       this.pendingTunnelNotification = null;
       void this.notifyTunnelUrl(pending.url, pending.mode);
     }
     this.pollLoop();
+  }
+
+  private startEodScheduler() {
+    this.stopEodScheduler();
+    if (!this.isPolling || !this.token || !this.adminChatId || !this.eodReportEnabled) return;
+
+    const scheduleNextMidnightTimer = () => {
+      if (this.eodMidnightTimer) {
+        clearTimeout(this.eodMidnightTimer);
+        this.eodMidnightTimer = null;
+      }
+      if (!this.isPolling || !this.eodReportEnabled) return;
+
+      const delayMs = getMsUntilNextMidnight(new Date(), this.reportTimeZone);
+      const nextFire = new Date(Date.now() + delayMs);
+      console.log(`[TELEGRAM] 🕛 Scheduled next 12:00 AM EOD sales report (${this.reportTimeZone}) at ${nextFire.toISOString()}.`);
+      this.eodMidnightTimer = setTimeout(() => {
+        void this.checkAndRunScheduledEod();
+        scheduleNextMidnightTimer();
+      }, delayMs);
+    };
+
+    scheduleNextMidnightTimer();
+
+    // Periodic wall-clock check protects against Raspberry Pi NTP clock jumps
+    this.eodCheckInterval = setInterval(() => {
+      void this.checkAndRunScheduledEod();
+    }, EOD_CHECK_INTERVAL_MS);
+
+    // Catch up immediately if the daemon booted/restarted inside the 12:00-12:15 AM window
+    void this.checkAndRunScheduledEod();
+  }
+
+  private stopEodScheduler() {
+    if (this.eodMidnightTimer) {
+      clearTimeout(this.eodMidnightTimer);
+      this.eodMidnightTimer = null;
+    }
+    if (this.eodCheckInterval) {
+      clearInterval(this.eodCheckInterval);
+      this.eodCheckInterval = null;
+    }
+    if (this.eodRetryTimer) {
+      clearTimeout(this.eodRetryTimer);
+      this.eodRetryTimer = null;
+    }
+  }
+
+  public async checkAndRunScheduledEod(now: Date = new Date()): Promise<boolean> {
+    if (!this.isPolling || !this.token || !this.adminChatId || !this.eodReportEnabled) {
+      return false;
+    }
+
+    const parts = getZonedDateParts(now, this.reportTimeZone);
+    if (parts.hour !== 0 || parts.minute >= EOD_MIDNIGHT_WINDOW_MINUTES) {
+      return false;
+    }
+
+    const targetDateStr = getPreviousDateStr(parts.dateStr);
+    if (this.lastEodReportDate === targetDateStr || this.eodInFlightDate === targetDateStr) {
+      return false;
+    }
+
+    return this.deliverScheduledEodWithRetry(targetDateStr, 1);
+  }
+
+  private async deliverScheduledEodWithRetry(targetDateStr: string, attempt: number): Promise<boolean> {
+    if (!this.isPolling || !this.eodReportEnabled || this.lastEodReportDate === targetDateStr) {
+      return false;
+    }
+
+    if (this.eodRetryTimer) {
+      clearTimeout(this.eodRetryTimer);
+      this.eodRetryTimer = null;
+    }
+
+    this.eodInFlightDate = targetDateStr;
+    try {
+      const ok = await this.sendEodSalesReport({ dateStr: targetDateStr, isScheduled: true });
+      if (ok) {
+        console.log(`[TELEGRAM] ✅ 12:00 AM EOD sales report delivered for ${targetDateStr} (attempt ${attempt}).`);
+        return true;
+      }
+
+      if (attempt < EOD_MAX_RETRIES && this.isPolling && this.eodReportEnabled) {
+        console.log(`[TELEGRAM] ⏳ EOD report for ${targetDateStr} deferred (retry ${attempt}/${EOD_MAX_RETRIES} in 60s)...`);
+        this.eodRetryTimer = setTimeout(() => {
+          void this.deliverScheduledEodWithRetry(targetDateStr, attempt + 1);
+        }, EOD_RETRY_DELAY_MS);
+      }
+      return false;
+    } finally {
+      if (this.eodInFlightDate === targetDateStr) {
+        this.eodInFlightDate = null;
+      }
+    }
   }
 
   /**
@@ -227,6 +535,7 @@ export class TelegramBotService {
 
   public stop() {
     this.isPolling = false;
+    this.stopEodScheduler();
     if (this.bootNotifTimer) {
       clearTimeout(this.bootNotifTimer);
       this.bootNotifTimer = null;
@@ -241,22 +550,56 @@ export class TelegramBotService {
     }
   }
 
-  public updateConfig(token?: string | null, adminChatId?: string | null, options?: { isBoot?: boolean }) {
+  public updateConfig(
+    token?: string | null,
+    adminChatId?: string | null,
+    options?: { isBoot?: boolean; locationName?: string | null; eodReportEnabled?: boolean }
+  ) {
+    const prevToken = this.token;
+    const prevChatId = this.adminChatId;
+
     if (token !== undefined) this.token = token ? token.trim() : null;
     if (adminChatId !== undefined) this.adminChatId = adminChatId ? adminChatId.trim() : null;
+    if (options?.locationName !== undefined) {
+      this.locationName = normalizeLocationName(options.locationName);
+    }
+    if (typeof options?.eodReportEnabled === 'boolean') {
+      this.eodReportEnabled = options.eodReportEnabled;
+    }
 
     this.persistConfig();
 
-    if (this.isPolling) {
-      this.stop();
+    const credentialsChanged = prevToken !== this.token || prevChatId !== this.adminChatId;
+
+    if (!this.token || !this.adminChatId) {
+      if (this.isPolling) {
+        this.stop();
+      }
+      return;
     }
 
-    if (this.token && this.adminChatId) {
+    if (credentialsChanged || !this.isPolling) {
+      if (this.isPolling) {
+        this.stop();
+      }
       this.start({ isBoot: options?.isBoot });
+      return;
+    }
+
+    // Credentials unchanged & already polling: apply EOD scheduler toggle without restarting polling
+    if (this.eodReportEnabled) {
+      this.startEodScheduler();
+    } else {
+      this.stopEodScheduler();
     }
   }
 
   public getStatus() {
+    const nextEodReportAt =
+      this.token && this.adminChatId && this.eodReportEnabled
+        ? new Date(Date.now() + getMsUntilNextMidnight(new Date(), this.reportTimeZone)).toISOString()
+        : null;
+
     return {
       configured: Boolean(this.token && this.adminChatId),
       hasToken: Boolean(this.token),
@@ -264,6 +607,12 @@ export class TelegramBotService {
         ? (this.token.length > 10 ? `${this.token.slice(0, 6)}...${this.token.slice(-4)}` : '******')
         : null,
       adminChatId: this.adminChatId || '',
+      locationName: this.locationName || '',
+      effectiveLocationName: this.getLocationName(),
+      eodReportEnabled: this.eodReportEnabled,
+      lastEodReportDate: this.lastEodReportDate,
+      reportTimeZone: this.reportTimeZone,
+      nextEodReportAt,
       isPolling: this.isPolling,
     };
   }
@@ -325,7 +674,7 @@ export class TelegramBotService {
   public notifyCoinInserted(slotName: string, amount: number, pendingTotal: number) {
     this.sendNotification(
       `🪙 *Coin Inserted!*\n` +
-      `• *Location:* ${slotName}\n` +
+      `• *Location:* ${escapeTelegramMarkdown(slotName)}\n` +
       `• *Drop:* +₱${amount.toFixed(2)}\n` +
       `• *Current Balance:* ₱${pendingTotal.toFixed(2)}`
     );
@@ -353,12 +702,104 @@ export class TelegramBotService {
 
     this.sendNotification(
       `📶 *New Wi-Fi Session Started*\n` +
-      `• *Slot:* ${slotName}\n` +
+      `• *Location:* ${escapeTelegramMarkdown(slotName)}\n` +
       `• *Paid:* ₱${amount.toFixed(2)}\n` +
       `• *Duration:* ${timeStr}\n` +
       `• *Client MAC:* \`${mac}\``,
       { dedupeKey, cooldownMs: 2 * 60 * 1000 }
     );
+  }
+
+  public async sendEodSalesReport(options?: {
+    dateStr?: string;
+    period?: 'today' | 'yesterday';
+    isScheduled?: boolean;
+  }): Promise<boolean> {
+    if (!this.token || !this.adminChatId) return false;
+
+    const todayStr = getZonedDateParts(new Date(), this.reportTimeZone).dateStr;
+    const targetDateStr =
+      options?.dateStr && /^\d{4}-\d{2}-\d{2}$/.test(options.dateStr)
+        ? options.dateStr
+        : options?.period === 'yesterday' || options?.isScheduled
+          ? getPreviousDateStr(todayStr)
+          : todayStr;
+
+    let report: DailySalesReport | null = null;
+    if (this.statsProvider?.getDailySalesReport) {
+      try {
+        report = await this.statsProvider.getDailySalesReport(targetDateStr);
+      } catch (err: any) {
+        console.warn('[TELEGRAM] Daily sales report provider failed:', err?.message || err);
+      }
+    }
+
+    if (!report && this.statsProvider) {
+      const fallbackSales = this.statsProvider.getTodaySales();
+      report = {
+        date: targetDateStr,
+        totalRevenue: fallbackSales.totalAmount,
+        totalTransactions: fallbackSales.transactionCount,
+        coinRevenue: fallbackSales.totalAmount,
+        coinTransactions: fallbackSales.transactionCount,
+        voucherRevenue: 0,
+        voucherTransactions: 0,
+        uniqueCustomers: 0,
+        uncollectedCashBox: this.statsProvider.getCashBoxAmount(),
+        source: 'daemon_memory',
+      };
+    }
+
+    if (!report) {
+      return this.sendNotification('⚠️ Unable to generate EOD sales report: telemetry provider not initialized.', {
+        skipDedupe: true,
+      });
+    }
+
+    const dateLabel = formatReportDateLabel(report.date, this.reportTimeZone);
+    const header = options?.isScheduled
+      ? '🌙 *End-of-Day Sales Report (12:00 AM)*'
+      : '📊 *End-of-Day Sales Report*';
+
+    const lines = [
+      header,
+      '',
+      `• *Location:* ${escapeTelegramMarkdown(this.getLocationName())}`,
+      `• *Date:* ${escapeTelegramMarkdown(dateLabel)}`,
+      `• *Total Sales:* ₱${report.totalRevenue.toFixed(2)}`,
+      `• *Transactions:* ${report.totalTransactions}`,
+    ];
+
+    if (report.source === 'database') {
+      lines.push(
+        `• *Coin Sales:* ₱${report.coinRevenue.toFixed(2)} (${report.coinTransactions} tx)`,
+        `• *Voucher Sales:* ₱${report.voucherRevenue.toFixed(2)} (${report.voucherTransactions} tx)`,
+        `• *Unique Devices:* ${report.uniqueCustomers}`
+      );
+    }
+
+    lines.push(`• *Cash in Box:* ₱${report.uncollectedCashBox.toFixed(2)}`);
+
+    if (typeof report.activeSessions === 'number') {
+      lines.push(`• *Active Sessions:* ${report.activeSessions}`);
+    }
+
+    if (report.source === 'daemon_memory') {
+      lines.push('', 'ℹ️ _Generated from daemon memory (portal database unreachable)._');
+    }
+
+    const ok = await this.sendNotification(lines.join('\n'), {
+      dedupeKey: options?.isScheduled ? `eod:${targetDateStr}` : undefined,
+      cooldownMs: options?.isScheduled ? 6 * 60 * 60 * 1000 : undefined,
+      skipDedupe: !options?.isScheduled,
+    });
+
+    if (ok && options?.isScheduled) {
+      this.lastEodReportDate = targetDateStr;
+      this.persistConfig();
+    }
+
+    return ok;
   }
 
   public notifyVipConnected(mac: string, deviceName?: string, notes?: string) {
@@ -505,6 +946,18 @@ export class TelegramBotService {
         await this.handleSalesCommand();
         break;
 
+      case '/eod': {
+        const arg = (text.split(/\s+/)[1] || '').trim().toLowerCase();
+        if (arg === 'yesterday') {
+          await this.sendEodSalesReport({ period: 'yesterday', isScheduled: false });
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(arg)) {
+          await this.sendEodSalesReport({ dateStr: arg, isScheduled: false });
+        } else {
+          await this.sendEodSalesReport({ period: 'today', isScheduled: false });
+        }
+        break;
+      }
+
       case '/slots':
         await this.handleSlotsCommand();
         break;
@@ -537,13 +990,14 @@ export class TelegramBotService {
     const msg =
       '🤖 *OpenPisoWiFi Remote Commands*\n\n' +
       '• `/sales` — View today\'s total earnings & cash box\n' +
+      '• `/eod` — Generate End-of-Day sales report (`yesterday` or `YYYY-MM-DD`)\n' +
       '• `/slots` — Live status of all ESP32 coin slots\n' +
       '• `/emptybox` — Reset cash box counter after collecting\n' +
       '• `/wan` — Check live internet connectivity status\n' +
       '• `/shield` — Check OpenPiso Shield & security alerts\n' +
       '• `/tunnel` — View or control Cloudflare Remote Admin Tunnel (`start|stop|restart`)\n' +
       '• `/help` — Display this command menu';
-    await this.sendNotification(msg);
+    await this.sendNotification(msg, { skipDedupe: true });
   }
 
   private async handleSalesCommand() {
@@ -552,16 +1006,37 @@ export class TelegramBotService {
       return;
     }
 
-    const today = this.statsProvider.getTodaySales();
-    const cashBox = this.statsProvider.getCashBoxAmount();
+    const todayStr = getZonedDateParts(new Date(), this.reportTimeZone).dateStr;
+    let dbReport: DailySalesReport | null = null;
+    if (this.statsProvider.getDailySalesReport) {
+      try {
+        dbReport = await this.statsProvider.getDailySalesReport(todayStr);
+      } catch {}
+    }
 
-    const msg =
-      '📊 *Sales Summary*\n\n' +
-      `• *Today\'s Income:* ₱${today.totalAmount.toFixed(2)}\n` +
-      `• *Transactions:* ${today.transactionCount}\n` +
-      `• *Current Cash in Box:* ₱${cashBox.toFixed(2)}\n` +
-      `• *Last Updated:* ${new Date().toLocaleTimeString('en-PH')}`;
-    await this.sendNotification(msg);
+    const today = dbReport
+      ? { totalAmount: dbReport.totalRevenue, transactionCount: dbReport.totalTransactions }
+      : this.statsProvider.getTodaySales();
+    const cashBox = dbReport ? dbReport.uncollectedCashBox : this.statsProvider.getCashBoxAmount();
+
+    const lines = [
+      '📊 *Sales Summary*',
+      '',
+      `• *Location:* ${escapeTelegramMarkdown(this.getLocationName())}`,
+      `• *Today's Income:* ₱${today.totalAmount.toFixed(2)}`,
+      `• *Transactions:* ${today.transactionCount}`,
+    ];
+    if (dbReport && dbReport.source === 'database') {
+      lines.push(
+        `• *Coin / Voucher:* ₱${dbReport.coinRevenue.toFixed(2)} / ₱${dbReport.voucherRevenue.toFixed(2)}`
+      );
+    }
+    lines.push(
+      `• *Current Cash in Box:* ₱${cashBox.toFixed(2)}`,
+      `• *Last Updated:* ${new Date().toLocaleTimeString('en-PH', { timeZone: this.reportTimeZone })}`
+    );
+
+    await this.sendNotification(lines.join('\n'), { skipDedupe: true });
   }
 
   private async handleSlotsCommand() {
