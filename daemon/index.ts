@@ -23,6 +23,12 @@ import {
 } from './services/telegram-bot.js';
 import { CloudflareTunnelService } from './services/cloudflare-tunnel.js';
 import { SerialCoinBridge } from './services/serial-coin-bridge.js';
+import {
+  detectBoardInfo,
+  getBoardDefaults,
+  normalizeBoardProfile,
+  resolvePinForBoard,
+} from './services/board-profiles.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -538,19 +544,12 @@ function recordDenomination(pulseCount: number) {
   }
 }
 
-// --- Canonical BCM Pin Mapping (Raspberry Pi 40-pin BCM -> Physical reference only; NEVER remap BCM inputs!) ---
-const BCM_TO_PHYSICAL: Record<number, number> = {
-  2: 3,   3: 5,   4: 7,   14: 8,  15: 10, 17: 11, 18: 12, 27: 13,
-  22: 15, 23: 16, 24: 18, 10: 19, 9: 21,  25: 22, 11: 23, 8: 24,
-  7: 26,  5: 29,  6: 31,  12: 32, 13: 33, 19: 35, 16: 36, 26: 37,
-  20: 38, 21: 40,
-};
+const detectedBoard = detectBoardInfo();
 
-export function resolvePin(bcm: number): { bcm: number; physical: number } {
-  return {
-    bcm,
-    physical: BCM_TO_PHYSICAL[bcm] ?? bcm,
-  };
+export function resolvePin(bcm: number, boardProfile?: string): { bcm: number; physical: number; portName?: string } {
+  const active = typeof activeBoardProfile === 'string' ? activeBoardProfile : detectedBoard.profile;
+  const effectiveProfile = boardProfile ?? (active === 'x86_serial' ? 'rpi' : active);
+  return resolvePinForBoard(bcm, effectiveProfile);
 }
 
 export type GpioBackend = 'auto' | 'gpiozero' | 'gpiod' | 'serial';
@@ -585,13 +584,17 @@ function parseBackend(raw: unknown, fallback: GpioBackend = 'auto'): GpioBackend
 }
 
 function loadPersistedGpioConfig(): PersistedGpioConfig {
+  const envProfile = process.env.BOARD_PROFILE?.trim();
+  const initialProfile = envProfile ? normalizeBoardProfile(envProfile) : detectedBoard.profile;
+  const boardDefaults = getBoardDefaults(initialProfile);
+
   const defaults: PersistedGpioConfig = {
-    coinBcm: parsePinEnvOrDefault(process.env.COIN_GPIO_PIN, 4),
-    inhibitBcm: parsePinEnvOrDefault(process.env.INHIBIT_GPIO_PIN, 17),
-    buttonBcm: parsePinEnvOrDefault(process.env.BUTTON_GPIO_PIN, 27),
+    coinBcm: parsePinEnvOrDefault(process.env.COIN_GPIO_PIN, boardDefaults.coinGpio),
+    inhibitBcm: parsePinEnvOrDefault(process.env.INHIBIT_GPIO_PIN, boardDefaults.inhibitGpio),
+    buttonBcm: parsePinEnvOrDefault(process.env.BUTTON_GPIO_PIN, boardDefaults.buttonGpio),
     inhibitActiveHigh: process.env.INHIBIT_ACTIVE_HIGH !== 'false',
-    gpioBackend: parseBackend(process.env.GPIO_BACKEND, 'auto'),
-    boardProfile: (process.env.BOARD_PROFILE || 'rpi').trim() || 'rpi',
+    gpioBackend: parseBackend(process.env.GPIO_BACKEND, boardDefaults.gpioBackend),
+    boardProfile: initialProfile,
     pulseMultiplier: Math.max(1, parseInt(process.env.PULSE_MULTIPLIER || '1', 10) || 1),
     serialPort: (process.env.SERIAL_COIN_PORT || '').trim(),
   };
@@ -600,13 +603,17 @@ function loadPersistedGpioConfig(): PersistedGpioConfig {
     const cfgPath = getGpioConfigPath();
     if (fs.existsSync(cfgPath)) {
       const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<PersistedGpioConfig>;
+      const persistedProfile =
+        typeof parsed.boardProfile === 'string' && parsed.boardProfile.trim()
+          ? normalizeBoardProfile(parsed.boardProfile)
+          : defaults.boardProfile;
       return {
         coinBcm: typeof parsed.coinBcm === 'number' && Number.isInteger(parsed.coinBcm) && parsed.coinBcm >= 0 ? parsed.coinBcm : defaults.coinBcm,
         inhibitBcm: typeof parsed.inhibitBcm === 'number' && Number.isInteger(parsed.inhibitBcm) && parsed.inhibitBcm >= 0 ? parsed.inhibitBcm : defaults.inhibitBcm,
         buttonBcm: typeof parsed.buttonBcm === 'number' && Number.isInteger(parsed.buttonBcm) && parsed.buttonBcm >= 0 ? parsed.buttonBcm : defaults.buttonBcm,
         inhibitActiveHigh: typeof parsed.inhibitActiveHigh === 'boolean' ? parsed.inhibitActiveHigh : defaults.inhibitActiveHigh,
         gpioBackend: parseBackend(parsed.gpioBackend, defaults.gpioBackend),
-        boardProfile: typeof parsed.boardProfile === 'string' && parsed.boardProfile.trim() ? parsed.boardProfile.trim() : defaults.boardProfile,
+        boardProfile: persistedProfile,
         pulseMultiplier:
           typeof parsed.pulseMultiplier === 'number' && Number.isFinite(parsed.pulseMultiplier) && parsed.pulseMultiplier >= 1
             ? Math.min(1000, Math.round(parsed.pulseMultiplier))
@@ -1256,6 +1263,9 @@ app.get('/api/version', (_req: Request, res: Response) => {
     platform: `${process.platform} (${process.arch})`,
     uptime: Math.floor(process.uptime()),
     gpioAvailable: isHardwareGpioAvailable,
+    boardProfile: activeBoardProfile,
+    detectedBoardModel: detectedBoard.model,
+    detectedBoardProfile: detectedBoard.profile,
     online: true,
   });
 });
@@ -1298,6 +1308,10 @@ app.get('/api/coins', (req: Request, res: Response) => {
     coinBcm: coin.bcm,
     inhibitBcm: inhibit.bcm,
     buttonBcm: button.bcm,
+    coinPortName: coin.portName,
+    inhibitPortName: inhibit.portName,
+    buttonPortName: button.portName,
+    boardProfile: activeBoardProfile,
     pulseMultiplier: activePulseMultiplier,
   });
 });
@@ -1782,7 +1796,7 @@ app.post('/api/gpio/config', async (req: Request<{}, {}, GpioConfigRequestBody>,
     : activeGpioBackend;
 
   const nextBoardProfile = typeof req.body.boardProfile === 'string' && req.body.boardProfile.trim()
-    ? req.body.boardProfile.trim().slice(0, 64)
+    ? normalizeBoardProfile(req.body.boardProfile.trim().slice(0, 64))
     : activeBoardProfile;
 
   let nextMultiplier = activePulseMultiplier;
@@ -1796,12 +1810,12 @@ app.post('/api/gpio/config', async (req: Request<{}, {}, GpioConfigRequestBody>,
 
   const nextSerialPort = typeof req.body.serialPort === 'string' ? req.body.serialPort.trim() : activeSerialPort;
 
-  const coin = resolvePin(nextCoinBcm);
-  const inhibit = resolvePin(nextInhibitBcm);
-  const button = resolvePin(nextButtonBcm);
-
   activeBoardProfile = nextBoardProfile;
   activePulseMultiplier = nextMultiplier;
+
+  const coin = resolvePin(nextCoinBcm, activeBoardProfile);
+  const inhibit = resolvePin(nextInhibitBcm, activeBoardProfile);
+  const button = resolvePin(nextButtonBcm, activeBoardProfile);
 
   savePersistedGpioConfig({
     coinBcm: coin.bcm,
@@ -1827,9 +1841,14 @@ app.post('/api/gpio/config', async (req: Request<{}, {}, GpioConfigRequestBody>,
     coinBcm: coin.bcm,
     inhibitBcm: inhibit.bcm,
     buttonBcm: button.bcm,
+    coinPortName: coin.portName,
+    inhibitPortName: inhibit.portName,
+    buttonPortName: button.portName,
     inhibitActiveHigh,
     gpioBackend: activeGpioBackend,
     boardProfile: activeBoardProfile,
+    detectedBoardModel: detectedBoard.model,
+    detectedBoardProfile: detectedBoard.profile,
     pulseMultiplier: activePulseMultiplier,
     serialPort: activeSerialPort,
   });
@@ -1864,9 +1883,14 @@ app.get('/api/hardware/debug', (_req: Request, res: Response) => {
       coinBcm: coin.bcm,
       inhibitBcm: inhibit.bcm,
       buttonBcm: button.bcm,
+      coinPortName: coin.portName,
+      inhibitPortName: inhibit.portName,
+      buttonPortName: button.portName,
       inhibitActiveHigh,
       gpioBackend: activeGpioBackend,
       boardProfile: activeBoardProfile,
+      detectedBoardModel: detectedBoard.model,
+      detectedBoardProfile: detectedBoard.profile,
       pulseMultiplier: activePulseMultiplier,
       serialPort: activeSerialPort,
       gpioAvailable: isHardwareGpioAvailable,
@@ -2510,7 +2534,7 @@ async function syncConnectedStationsWithPortal() {
       },
       body: JSON.stringify({
         activeMacs: scan.macs,
-        scanOk: true,
+        scanOk: scan.stationScanSupported !== false,
         stormShieldActive: Date.now() < stormShieldUntil,
       }),
       signal: AbortSignal.timeout(5000),

@@ -17,7 +17,15 @@ import {
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { GpioPinSelector } from '@/components/admin/GpioPinSelector';
+import {
+  BOARD_PROFILES,
+  type BoardProfileId,
+  getBoardDefinition,
+  normalizeBoardProfile,
+  formatPinDisplay,
+} from '@/lib/board-pinouts';
 
 interface MachineConfigCardProps {
   initialSettings: {
@@ -36,18 +44,22 @@ interface MachineConfigCardProps {
 }
 
 export function MachineConfigCard({ initialSettings, onSaveSuccess }: MachineConfigCardProps) {
+  const initialBoard = normalizeBoardProfile(initialSettings.board_profile || 'rpi');
+  const initialBoardDef = getBoardDefinition(initialBoard);
+
   const [formData, setFormData] = useState({
     admin_pin: '',
-    coin_gpio_pin: initialSettings.coin_gpio_pin || '4',
-    inhibit_gpio_pin: initialSettings.inhibit_gpio_pin || '17',
-    button_gpio_pin: initialSettings.button_gpio_pin || '27',
+    coin_gpio_pin: initialSettings.coin_gpio_pin ?? String(initialBoardDef.defaultCoinGpio),
+    inhibit_gpio_pin: initialSettings.inhibit_gpio_pin ?? String(initialBoardDef.defaultInhibitGpio),
+    button_gpio_pin: initialSettings.button_gpio_pin ?? String(initialBoardDef.defaultButtonGpio),
     inhibit_mode: initialSettings.inhibit_mode || 'high',
-    gpio_backend: initialSettings.gpio_backend || 'auto',
-    board_profile: initialSettings.board_profile || 'rpi',
+    gpio_backend: initialSettings.gpio_backend || initialBoardDef.defaultBackend,
+    board_profile: initialBoard,
     pulse_multiplier: initialSettings.pulse_multiplier || '1',
     coin_slot_timeout_seconds: initialSettings.coin_slot_timeout_seconds || '60',
   });
 
+  const [detectedModel, setDetectedModel] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -55,20 +67,79 @@ export function MachineConfigCard({ initialSettings, onSaveSuccess }: MachineCon
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    fetch('/api/admin/hardware/coin-debug')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.currentState?.detectedBoardModel) {
+          setDetectedModel(d.currentState.detectedBoardModel);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (initialSettings && !isDirty) {
+      const normalized = normalizeBoardProfile(initialSettings.board_profile || 'rpi');
       setFormData((prev) => ({
         ...prev,
-        coin_gpio_pin: initialSettings.coin_gpio_pin || prev.coin_gpio_pin,
-        inhibit_gpio_pin: initialSettings.inhibit_gpio_pin || prev.inhibit_gpio_pin,
-        button_gpio_pin: initialSettings.button_gpio_pin || prev.button_gpio_pin,
+        coin_gpio_pin: initialSettings.coin_gpio_pin ?? prev.coin_gpio_pin,
+        inhibit_gpio_pin: initialSettings.inhibit_gpio_pin ?? prev.inhibit_gpio_pin,
+        button_gpio_pin: initialSettings.button_gpio_pin ?? prev.button_gpio_pin,
         inhibit_mode: initialSettings.inhibit_mode || prev.inhibit_mode,
         gpio_backend: initialSettings.gpio_backend || prev.gpio_backend,
-        board_profile: initialSettings.board_profile || prev.board_profile,
+        board_profile: normalized,
         pulse_multiplier: initialSettings.pulse_multiplier || prev.pulse_multiplier,
         coin_slot_timeout_seconds: initialSettings.coin_slot_timeout_seconds || prev.coin_slot_timeout_seconds,
       }));
     }
   }, [initialSettings, isDirty]);
+
+  const activeBoardDef = getBoardDefinition(formData.board_profile);
+  const buttonDisplay = formatPinDisplay(
+    formData.board_profile,
+    parseInt(formData.button_gpio_pin ?? String(activeBoardDef.defaultButtonGpio), 10)
+  );
+
+  const handleBoardProfileChange = (nextRaw: string) => {
+    const prevDef = getBoardDefinition(formData.board_profile);
+    const nextProfile = normalizeBoardProfile(nextRaw);
+    const nextDef = getBoardDefinition(nextProfile);
+
+    const matchesPrevDefaults =
+      formData.coin_gpio_pin === String(prevDef.defaultCoinGpio) &&
+      formData.inhibit_gpio_pin === String(prevDef.defaultInhibitGpio) &&
+      formData.button_gpio_pin === String(prevDef.defaultButtonGpio);
+
+    setFormData((prev) => ({
+      ...prev,
+      board_profile: nextProfile,
+      gpio_backend: nextDef.defaultBackend,
+      ...(matchesPrevDefaults
+        ? {
+            coin_gpio_pin: String(nextDef.defaultCoinGpio),
+            inhibit_gpio_pin: String(nextDef.defaultInhibitGpio),
+            button_gpio_pin: String(nextDef.defaultButtonGpio),
+          }
+        : {}),
+    }));
+    setIsDirty(true);
+  };
+
+  const handleApplyRecommendedPins = () => {
+    const def = getBoardDefinition(formData.board_profile);
+    setFormData((prev) => ({
+      ...prev,
+      gpio_backend: def.defaultBackend,
+      coin_gpio_pin: String(def.defaultCoinGpio),
+      inhibit_gpio_pin: String(def.defaultInhibitGpio),
+      button_gpio_pin: String(def.defaultButtonGpio),
+    }));
+    setIsDirty(true);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,10 +194,15 @@ export function MachineConfigCard({ initialSettings, onSaveSuccess }: MachineCon
           <div>
             <CardTitle>Machine & Hardware Settings</CardTitle>
             <p className="text-xs text-neutral-600 dark:text-[#b7c6c2]">
-              Configure Raspberry Pi GPIO coin acceptor pins, coin slot active window countdown, and admin access PIN
+              Configure SBC GPIO coin acceptor pins ({activeBoardDef.shortLabel}), active countdown window, and admin PIN
             </p>
           </div>
         </div>
+        {detectedModel && (
+          <Badge variant="info" className="text-[10px] font-mono shrink-0">
+            Detected: {detectedModel}
+          </Badge>
+        )}
       </CardHeader>
 
       {/* Success / Error Notifications */}
@@ -149,14 +225,24 @@ export function MachineConfigCard({ initialSettings, onSaveSuccess }: MachineCon
         {/* SECTION 1: HARDWARE GPIO COIN ACCEPTOR PINS             */}
         {/* ======================================================== */}
         <div className="p-4 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] space-y-4 shadow-neo-sm">
-          <div className="flex items-center gap-2 text-xs font-black uppercase text-black dark:text-white font-display">
-            <Cpu className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-            <span>Raspberry Pi GPIO Pin Allocation (BCM Numbering)</span>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-xs font-black uppercase text-black dark:text-white font-display">
+              <Cpu className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <span>{activeBoardDef.shortLabel} GPIO Pin Allocation ({activeBoardDef.gpioLabel} Numbering)</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleApplyRecommendedPins}
+              className="px-2.5 py-1 rounded-lg border-2 border-black bg-white dark:bg-[#1c241f] text-black dark:text-[#ffe17c] text-[10px] font-black shadow-neo-sm hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer"
+            >
+              Use Recommended Pins for {activeBoardDef.shortLabel}
+            </button>
           </div>
 
           <GpioPinSelector
-            coinBcm={parseInt(formData.coin_gpio_pin || '4', 10)}
-            inhibitBcm={parseInt(formData.inhibit_gpio_pin || '17', 10)}
+            coinBcm={parseInt(formData.coin_gpio_pin ?? String(activeBoardDef.defaultCoinGpio), 10)}
+            inhibitBcm={parseInt(formData.inhibit_gpio_pin ?? String(activeBoardDef.defaultInhibitGpio), 10)}
+            boardProfile={formData.board_profile}
             onChange={(coinBcm, inhibitBcm) => {
               setFormData((prev) => ({
                 ...prev,
@@ -175,16 +261,14 @@ export function MachineConfigCard({ initialSettings, onSaveSuccess }: MachineCon
               </label>
               <select
                 value={formData.board_profile}
-                onChange={(e) => {
-                  setFormData((prev) => ({ ...prev, board_profile: e.target.value }));
-                  setIsDirty(true);
-                }}
+                onChange={(e) => handleBoardProfileChange(e.target.value)}
                 className="w-full bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] rounded-xl px-3 py-2.5 text-xs text-black dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-[#ffe17c] shadow-neo-sm"
               >
-                <option value="rpi">Raspberry Pi (40-Pin BCM Header)</option>
-                <option value="orangepi">Orange Pi (Linux SBC / libgpiod)</option>
-                <option value="nanopi">NanoPi / Banana Pi (libgpiod)</option>
-                <option value="x86_serial">x86 / Mini PC (USB ESP32 Coin Bridge)</option>
+                {(Object.keys(BOARD_PROFILES) as BoardProfileId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {BOARD_PROFILES[id].label}
+                  </option>
+                ))}
               </select>
               <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">
                 Select the host controller board running the OpenPisoWiFi daemon
@@ -349,21 +433,21 @@ export function MachineConfigCard({ initialSettings, onSaveSuccess }: MachineCon
             <div>
               <label className="block text-xs font-black text-black dark:text-white mb-1 flex items-center gap-1">
                 <Cpu className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                Physical Button Pin (BCM)
+                Physical Button Pin ({activeBoardDef.gpioLabel})
               </label>
               <Input
                 type="number"
                 min={0}
-                max={27}
+                max={512}
                 value={formData.button_gpio_pin}
                 onChange={(e) => {
                   setFormData((prev) => ({ ...prev, button_gpio_pin: e.target.value }));
                   setIsDirty(true);
                 }}
-                placeholder="27"
+                placeholder={String(activeBoardDef.defaultButtonGpio)}
               />
               <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">
-                Optional kiosk hardware button BCM pin (default: 27 / Pin 13).
+                Optional kiosk button ({buttonDisplay.primary} / {buttonDisplay.secondary}).
               </p>
             </div>
           </div>

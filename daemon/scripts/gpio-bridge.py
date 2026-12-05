@@ -17,6 +17,7 @@ Protocol (stdin -> stdout):
 
 import glob
 import json
+import os
 import signal
 import sys
 import threading
@@ -314,6 +315,7 @@ class GpiodV2Driver:
         self.event_thread.start()
 
     def _discover_chips(self, min_line_offset):
+        preferred = os.environ.get("GPIO_CHIP", "").strip()
         candidates = []
         for p in sorted(glob.glob("/dev/gpiochip*")):
             try:
@@ -324,12 +326,17 @@ class GpiodV2Driver:
                     if info.num_lines <= min_line_offset:
                         continue
                     label = (info.label or "").lower()
-                    priority = 0 if ("pinctrl" in label or "gpio" in label) else 1
-                    candidates.append((priority, p))
+                    if preferred and p == preferred:
+                        priority = -1
+                    elif "pinctrl" in label or "pio" in label or "gpio" in label:
+                        priority = 0
+                    else:
+                        priority = 1
+                    candidates.append((priority, -info.num_lines, p))
             except Exception:
                 continue
-        candidates.sort(key=lambda item: (item[0], item[1]))
-        return [p for _, p in candidates]
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+        return [p for _, _, p in candidates]
 
     def _event_loop(self):
         EdgeEvent = self.gpiod.EdgeEvent
@@ -461,6 +468,7 @@ class GpiodV1Driver:
             self.btn_thread.start()
 
     def _discover_chips(self, min_line_offset):
+        preferred = os.environ.get("GPIO_CHIP", "").strip()
         candidates = []
         for p in sorted(glob.glob("/dev/gpiochip*")):
             try:
@@ -470,12 +478,17 @@ class GpiodV1Driver:
                 chip.close()
                 if num_lines <= min_line_offset:
                     continue
-                priority = 0 if ("pinctrl" in label or "gpio" in label) else 1
-                candidates.append((priority, p))
+                if preferred and p == preferred:
+                    priority = -1
+                elif "pinctrl" in label or "pio" in label or "gpio" in label:
+                    priority = 0
+                else:
+                    priority = 1
+                candidates.append((priority, -num_lines, p))
             except Exception:
                 continue
-        candidates.sort(key=lambda item: (item[0], item[1]))
-        return [p for _, p in candidates]
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+        return [p for _, _, p in candidates]
 
     def _coin_loop(self):
         LineEvent = self.gpiod.LineEvent
@@ -531,36 +544,59 @@ class GpiodV1Driver:
                 pass
 
 
+def is_non_rpi_board():
+    for model_path in ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"):
+        try:
+            if os.path.exists(model_path):
+                with open(model_path, "r", encoding="utf-8", errors="ignore") as f:
+                    model = f.read().replace("\x00", "").strip().lower()
+                if model:
+                    return "raspberry pi" not in model
+        except Exception:
+            pass
+    return False
+
+
 def create_driver(backend, coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer):
     errors = []
+    prefer_gpiod = is_non_rpi_board()
+    order = ("gpiod", "gpiozero") if backend == "auto" and prefer_gpiod else ("gpiozero", "gpiod")
 
-    if backend in ("auto", "gpiozero"):
-        try:
-            return GpioZeroDriver(coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer)
-        except Exception as exc:
-            errors.append(f"gpiozero: {exc}")
-            if backend == "gpiozero":
-                raise RuntimeError(f"gpiozero backend failed: {exc}") from exc
-
-    if backend in ("auto", "gpiod"):
-        try:
-            import gpiod
-        except ImportError as exc:
-            errors.append(f"gpiod import: {exc}")
-            raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")") from exc
-
-        if hasattr(gpiod, "request_lines") and hasattr(gpiod, "LineSettings"):
+    for drv in order:
+        if drv == "gpiozero" and backend in ("auto", "gpiozero"):
             try:
-                return GpiodV2Driver(coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer)
+                return GpioZeroDriver(coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer)
             except Exception as exc:
-                errors.append(f"gpiod-v2: {exc}")
-                raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")") from exc
-        else:
+                errors.append(f"gpiozero: {exc}")
+                if backend == "gpiozero":
+                    raise RuntimeError(f"gpiozero backend failed: {exc}") from exc
+
+        if drv == "gpiod" and backend in ("auto", "gpiod"):
             try:
-                return GpiodV1Driver(coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer)
-            except Exception as exc:
-                errors.append(f"gpiod-v1: {exc}")
-                raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")") from exc
+                import gpiod
+            except ImportError as exc:
+                errors.append(f"gpiod import: {exc}")
+                if backend == "gpiod":
+                    raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")") from exc
+                continue
+
+            if hasattr(gpiod, "request_lines") and hasattr(gpiod, "LineSettings"):
+                try:
+                    return GpiodV2Driver(coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer)
+                except Exception as exc:
+                    errors.append(f"gpiod-v2: {exc}")
+                    if backend == "gpiod":
+                        raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")") from exc
+            else:
+                try:
+                    return GpiodV1Driver(coin_bcm, inhibit_bcm, button_bcm, initial_inhibit, tracker, button_debouncer)
+                except Exception as exc:
+                    errors.append(f"gpiod-v1: {exc}")
+                    if backend == "gpiod":
+                        raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")") from exc
+
+    if errors:
+        raise RuntimeError("No GPIO backend available (" + "; ".join(errors) + ")")
 
     raise RuntimeError(f"Unsupported GPIO backend '{backend}'. Choose auto, gpiozero, or gpiod.")
 

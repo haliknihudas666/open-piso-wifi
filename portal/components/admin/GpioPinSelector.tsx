@@ -14,103 +14,51 @@ import {
   List,
   MapPin,
   Search,
+  Info,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import {
+  PI_PINS,
+  type BoardPin,
+  getBoardDefinition,
+  findPinByGpio,
+  formatPinDisplay,
+} from '@/lib/board-pinouts';
 
-// BCM GPIO number → Physical Pin number (Raspberry Pi 40-pin J8 header)
-const BCM_TO_PHYSICAL: Record<number, number> = {
-  0: 27, 1: 28, 2: 3, 3: 5, 4: 7, 5: 29, 6: 31, 7: 26,
-  8: 24, 9: 21, 10: 19, 11: 23, 12: 32, 13: 33, 14: 8, 15: 10,
-  16: 36, 17: 11, 18: 12, 19: 35, 20: 38, 21: 40, 22: 15, 23: 16,
-  24: 18, 25: 22, 26: 37, 27: 13,
-};
+export { PI_PINS };
 
-export interface PiPin {
-  physical: number;
-  bcm: number | null;
-  wiringPi: number | null;
-  name: string;
-  type:
-    | 'gpio'
-    | 'power3v3'
-    | 'power5v'
-    | 'ground'
-    | 'reserved_i2c'
-    | 'reserved_spi'
-    | 'reserved_uart'
-    | 'reserved_eeprom'
-    | 'id_sc'
-    | 'id_sd';
-}
+const RESERVED_TYPES = new Set([
+  'reserved_i2c',
+  'reserved_spi',
+  'reserved_uart',
+  'reserved_eeprom',
+  'gpio_output_only',
+]);
 
-// Full 40-pin Raspberry Pi J8 header definition
-export const PI_PINS: PiPin[] = [
-  { physical: 1,  bcm: null, wiringPi: null, name: '3.3V Power',         type: 'power3v3' },
-  { physical: 2,  bcm: null, wiringPi: null, name: '5V Power',           type: 'power5v' },
-  { physical: 3,  bcm: 2,    wiringPi: 8,    name: 'SDA1 (I2C)',         type: 'reserved_i2c' },
-  { physical: 4,  bcm: null, wiringPi: null, name: '5V Power',           type: 'power5v' },
-  { physical: 5,  bcm: 3,    wiringPi: 9,    name: 'SCL1 (I2C)',         type: 'reserved_i2c' },
-  { physical: 6,  bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 7,  bcm: 4,    wiringPi: 7,    name: 'GPIO_GCLK',          type: 'gpio' },
-  { physical: 8,  bcm: 14,   wiringPi: 15,   name: 'TXD0 (UART)',        type: 'reserved_uart' },
-  { physical: 9,  bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 10, bcm: 15,   wiringPi: 16,   name: 'RXD0 (UART)',        type: 'reserved_uart' },
-  { physical: 11, bcm: 17,   wiringPi: 0,    name: 'GPIO_GEN0',          type: 'gpio' },
-  { physical: 12, bcm: 18,   wiringPi: 1,    name: 'GPIO_GEN1',          type: 'gpio' },
-  { physical: 13, bcm: 27,   wiringPi: 2,    name: 'GPIO_GEN2',          type: 'gpio' },
-  { physical: 14, bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 15, bcm: 22,   wiringPi: 3,    name: 'GPIO_GEN3',          type: 'gpio' },
-  { physical: 16, bcm: 23,   wiringPi: 4,    name: 'GPIO_GEN4',          type: 'gpio' },
-  { physical: 17, bcm: null, wiringPi: null, name: '3.3V Power',         type: 'power3v3' },
-  { physical: 18, bcm: 24,   wiringPi: 5,    name: 'GPIO_GEN5',          type: 'gpio' },
-  { physical: 19, bcm: 10,   wiringPi: 12,   name: 'MOSI (SPI)',         type: 'reserved_spi' },
-  { physical: 20, bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 21, bcm: 9,    wiringPi: 13,   name: 'MISO (SPI)',         type: 'reserved_spi' },
-  { physical: 22, bcm: 25,   wiringPi: 6,    name: 'GPIO_GEN6',          type: 'gpio' },
-  { physical: 23, bcm: 11,   wiringPi: 14,   name: 'SCLK (SPI)',         type: 'reserved_spi' },
-  { physical: 24, bcm: 8,    wiringPi: 10,   name: 'CE0 (SPI)',          type: 'reserved_spi' },
-  { physical: 25, bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 26, bcm: 7,    wiringPi: 11,   name: 'CE1 (SPI)',          type: 'reserved_spi' },
-  { physical: 27, bcm: 0,    wiringPi: 30,   name: 'SDA0 (I2C EEPROM)',   type: 'reserved_eeprom' },
-  { physical: 28, bcm: 1,    wiringPi: 31,   name: 'SCL0 (I2C EEPROM)',   type: 'reserved_eeprom' },
-  { physical: 29, bcm: 5,    wiringPi: 21,   name: 'GPIO_5',             type: 'gpio' },
-  { physical: 30, bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 31, bcm: 6,    wiringPi: 22,   name: 'GPIO_6',             type: 'gpio' },
-  { physical: 32, bcm: 12,   wiringPi: 26,   name: 'GPIO_12 (PWM0)',     type: 'gpio' },
-  { physical: 33, bcm: 13,   wiringPi: 23,   name: 'GPIO_13 (PWM1)',     type: 'gpio' },
-  { physical: 34, bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 35, bcm: 19,   wiringPi: 24,   name: 'GPIO_19 (MISO)',     type: 'gpio' },
-  { physical: 36, bcm: 16,   wiringPi: 27,   name: 'GPIO_16',            type: 'gpio' },
-  { physical: 37, bcm: 26,   wiringPi: 25,   name: 'GPIO_26',            type: 'gpio' },
-  { physical: 38, bcm: 20,   wiringPi: 28,   name: 'GPIO_20',            type: 'gpio' },
-  { physical: 39, bcm: null, wiringPi: null, name: 'Ground',             type: 'ground' },
-  { physical: 40, bcm: 21,   wiringPi: 29,   name: 'GPIO_21',            type: 'gpio' },
-];
-
-const RESERVED_TYPES = new Set(['reserved_i2c', 'reserved_spi', 'reserved_uart', 'reserved_eeprom']);
 const RESERVED_LABELS: Record<string, string> = {
   reserved_i2c: 'I2C bus',
   reserved_spi: 'SPI bus',
   reserved_uart: 'UART serial',
   reserved_eeprom: 'I2C ID EEPROM',
+  gpio_output_only: 'Output Only (No EINT hardware interrupt on H3)',
 };
 
-const SAFE_GPIO_PINS = PI_PINS.filter((p) => p.type === 'gpio');
-
 function getPinColor(
-  pin: PiPin,
+  pin: BoardPin,
   coinBcm: number,
   inhibitBcm: number,
   hovered: number | null
 ): string {
-  if (pin.bcm === coinBcm) return '#f59e0b'; // amber / neo-yellow — coin
-  if (pin.bcm === inhibitBcm) return '#c084fc'; // purple — inhibit
+  if (pin.gpio === coinBcm) return '#f59e0b'; // amber — coin
+  if (pin.gpio === inhibitBcm) return '#c084fc'; // purple — inhibit
   if (pin.physical === hovered) return '#38bdf8'; // sky — hover
   switch (pin.type) {
     case 'power3v3': return '#ef4444';
     case 'power5v': return '#f97316';
     case 'ground': return '#475569';
+    case 'gpio_output_only': return '#a8a29e';
     case 'reserved_i2c':
     case 'reserved_spi':
     case 'reserved_uart':
@@ -122,24 +70,36 @@ function getPinColor(
 interface GpioPinSelectorProps {
   coinBcm: number;
   inhibitBcm: number;
+  boardProfile?: string;
   onChange: (coinBcm: number, inhibitBcm: number) => void;
 }
 
-export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelectorProps) {
+export function GpioPinSelector({
+  coinBcm,
+  inhibitBcm,
+  boardProfile = 'rpi',
+  onChange,
+}: GpioPinSelectorProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [assignMode, setAssignMode] = useState<'coin' | 'inhibit'>('coin');
   const [hoveredPhysical, setHoveredPhysical] = useState<number | null>(null);
   const [selectedPhysical, setSelectedPhysical] = useState<number | null>(null);
   const [shakePin, setShakePin] = useState<number | null>(null);
+  const [assignWarning, setAssignWarning] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1.25);
   const [viewTab, setViewTab] = useState<'diagram' | 'list'>('diagram');
   const [searchFilter, setSearchFilter] = useState('');
   const [listCategory, setListCategory] = useState<'all' | 'safe' | 'assigned'>('all');
 
-  const coinPin = PI_PINS.find((p) => p.bcm === coinBcm);
-  const inhibitPin = PI_PINS.find((p) => p.bcm === inhibitBcm);
+  const board = getBoardDefinition(boardProfile);
+  const pins = board.pins;
+  const hasHeaderMap = pins.length > 0;
 
-  // Close modal on Escape
+  const coinPin = findPinByGpio(board.id, coinBcm);
+  const inhibitPin = findPinByGpio(board.id, inhibitBcm);
+  const coinDisplay = formatPinDisplay(board.id, coinBcm);
+  const inhibitDisplay = formatPinDisplay(board.id, inhibitBcm);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isModalOpen) {
@@ -152,64 +112,146 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
 
   const openModal = (mode: 'coin' | 'inhibit') => {
     setAssignMode(mode);
+    setAssignWarning(null);
     setSelectedPhysical(mode === 'coin' ? coinPin?.physical ?? null : inhibitPin?.physical ?? null);
     setIsModalOpen(true);
   };
 
-  const handlePinClick = (pin: PiPin) => {
-    if (pin.bcm === null) return; // power/ground — not assignable
+  const triggerPinShake = (physical: number, msg: string) => {
+    setShakePin(physical);
+    setAssignWarning(msg);
+    setTimeout(() => setShakePin(null), 600);
+  };
 
+  const handlePinClick = (pin: BoardPin) => {
+    if (pin.gpio === null) return;
     setSelectedPhysical(pin.physical);
-    const newBcm = pin.bcm;
+    setAssignWarning(null);
 
+    const newGpio = pin.gpio;
     if (assignMode === 'coin') {
-      if (newBcm === inhibitBcm) {
-        // Conflict — shake animation
-        setShakePin(pin.physical);
-        setTimeout(() => setShakePin(null), 600);
+      if (!pin.interruptCapable) {
+        triggerPinShake(
+          pin.physical,
+          `${pin.portName || pin.name} does not support hardware edge interrupts (EINT). Choose a green PA* or PG* pin for Coin Input.`
+        );
         return;
       }
-      onChange(newBcm, inhibitBcm);
+      if (newGpio === inhibitBcm) {
+        triggerPinShake(pin.physical, 'Coin Input and Inhibit Output cannot share the same pin.');
+        return;
+      }
+      onChange(newGpio, inhibitBcm);
     } else {
-      if (newBcm === coinBcm) {
-        setShakePin(pin.physical);
-        setTimeout(() => setShakePin(null), 600);
+      if (newGpio === coinBcm) {
+        triggerPinShake(pin.physical, 'Coin Input and Inhibit Output cannot share the same pin.');
         return;
       }
-      onChange(coinBcm, newBcm);
+      onChange(coinBcm, newGpio);
     }
   };
 
   const activeInspectPin =
-    PI_PINS.find((p) => p.physical === (hoveredPhysical ?? selectedPhysical)) ??
+    pins.find((p) => p.physical === (hoveredPhysical ?? selectedPhysical)) ??
     (assignMode === 'coin' ? coinPin : inhibitPin) ??
     null;
 
-  // Render pins in pairs (left column = odd physical, right = even)
-  const pairs: [PiPin, PiPin][] = [];
-  for (let i = 0; i < 40; i += 2) {
-    pairs.push([PI_PINS[i], PI_PINS[i + 1]]);
+  const pairs: [BoardPin, BoardPin][] = [];
+  for (let i = 0; i + 1 < pins.length; i += 2) {
+    pairs.push([pins[i], pins[i + 1]]);
   }
 
-  // Filtered pins for table view
-  const filteredPins = PI_PINS.filter((p) => {
+  const rowCount = pairs.length;
+  const svgHeight = Math.max(240, 88 + rowCount * 32);
+  const boardHeight = svgHeight - 24;
+
+  const filteredPins = pins.filter((p) => {
     if (listCategory === 'safe' && p.type !== 'gpio') return false;
-    if (listCategory === 'assigned' && p.bcm !== coinBcm && p.bcm !== inhibitBcm) return false;
+    if (listCategory === 'assigned' && p.gpio !== coinBcm && p.gpio !== inhibitBcm) return false;
     if (!searchFilter.trim()) return true;
     const q = searchFilter.toLowerCase();
     return (
       p.physical.toString().includes(q) ||
-      (p.bcm !== null && p.bcm.toString().includes(q)) ||
+      (p.gpio !== null && p.gpio.toString().includes(q)) ||
+      (p.portName && p.portName.toLowerCase().includes(q)) ||
       p.name.toLowerCase().includes(q) ||
       (p.wiringPi !== null && p.wiringPi.toString().includes(q))
     );
   });
 
+  if (board.id === 'x86_serial') {
+    return (
+      <div className="p-3.5 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] shadow-neo-sm flex items-start gap-3">
+        <div className="p-2 rounded-xl bg-[#7dd3fc] text-black border-2 border-black shrink-0">
+          <Info className="w-4 h-4" />
+        </div>
+        <div className="text-xs">
+          <div className="font-black text-black dark:text-white">USB ESP32 Coin Bridge Active</div>
+          <p className="text-neutral-600 dark:text-[#b7c6c2] font-semibold mt-0.5">
+            {board.orientationNote} No host SBC GPIO header pins are required in x86 Serial mode.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasHeaderMap) {
+    return (
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="p-3.5 rounded-xl bg-[#ffe17c] text-black border-2 border-black shadow-neo-sm">
+            <label className="block text-[10px] font-black uppercase tracking-wider text-neutral-800 mb-1">
+              Coin Input GPIO Line (libgpiod offset)
+            </label>
+            <Input
+              type="number"
+              min={0}
+              max={512}
+              value={coinBcm}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isInteger(v) && v >= 0 && v <= 512 && v !== inhibitBcm) {
+                  onChange(v, inhibitBcm);
+                }
+              }}
+            />
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#e9d5ff] text-purple-950 border-2 border-black shadow-neo-sm">
+            <label className="block text-[10px] font-black uppercase tracking-wider text-purple-900 mb-1">
+              Inhibit Output GPIO Line (libgpiod offset)
+            </label>
+            <Input
+              type="number"
+              min={0}
+              max={512}
+              value={inhibitBcm}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isInteger(v) && v >= 0 && v <= 512 && v !== coinBcm) {
+                  onChange(coinBcm, v);
+                }
+              }}
+            />
+          </div>
+        </div>
+        <div className="p-2.5 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] text-[11px] font-bold text-neutral-600 dark:text-[#b7c6c2]">
+          Tip: {board.orientationNote}
+        </div>
+      </div>
+    );
+  }
+
+  const formatSvgPinLabel = (pin: BoardPin): string => {
+    if (pin.gpio === null) return pin.name;
+    if (board.id === 'rpi') return `BCM ${pin.gpio}`;
+    if (pin.portName) return `${pin.portName} (${pin.gpio})`;
+    return `${board.gpioLabel} ${pin.gpio}`;
+  };
+
   return (
     <div className="space-y-3">
       {/* Current assignment summary cards - Clickable to open modal */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {/* Coin Input Card */}
         <button
           type="button"
           onClick={() => openModal('coin')}
@@ -224,9 +266,9 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                 Coin Input Pin
               </div>
               <div className="text-sm font-black font-display text-black truncate">
-                BCM {coinBcm}{' '}
+                {coinDisplay.primary}{' '}
                 <span className="text-xs font-bold text-neutral-800">
-                  (Physical Pin {coinPin?.physical ?? '?'})
+                  ({coinDisplay.secondary})
                 </span>
               </div>
               <div className="text-[11px] font-bold text-neutral-700 truncate">
@@ -240,7 +282,6 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
           </div>
         </button>
 
-        {/* Inhibit Output Card */}
         <button
           type="button"
           onClick={() => openModal('inhibit')}
@@ -255,9 +296,9 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                 Inhibit Output Pin
               </div>
               <div className="text-sm font-black font-display text-purple-950 truncate">
-                BCM {inhibitBcm}{' '}
+                {inhibitDisplay.primary}{' '}
                 <span className="text-xs font-bold text-purple-900">
-                  (Physical Pin {inhibitPin?.physical ?? '?'})
+                  ({inhibitDisplay.secondary})
                 </span>
               </div>
               <div className="text-[11px] font-bold text-purple-800 truncate">
@@ -279,13 +320,11 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
         className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border-2 border-black bg-white dark:bg-[#1c241f] text-black dark:text-white font-extrabold text-xs shadow-neo-sm hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer"
       >
         <Cpu className="w-4 h-4 text-amber-500" />
-        <span>Open Raspberry Pi 40-Pin GPIO Interactive Map (Zoomable Pinout)</span>
+        <span>Open {board.shortLabel} {board.pinCount}-Pin GPIO Interactive Map</span>
         <Maximize2 className="w-3.5 h-3.5 ml-1 text-neutral-500" />
       </button>
 
-      {/* ======================================================== */}
-      {/* FULL INTERACTIVE ZOOMABLE GPIO PINOUT MODAL             */}
-      {/* ======================================================== */}
+      {/* FULL INTERACTIVE ZOOMABLE GPIO PINOUT MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 md:p-6 animate-in fade-in duration-150">
           <div className="w-full max-w-4xl max-h-[94vh] bg-white dark:bg-[#171e19] border-2 border-black dark:border-[#4a6052] rounded-2xl shadow-neo-xl flex flex-col overflow-hidden text-black dark:text-white">
@@ -297,10 +336,10 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-black font-display tracking-tight text-black dark:text-white flex items-center gap-2">
-                    <span>Raspberry Pi 40-Pin GPIO Interactive Pinout</span>
+                    <span>{board.shortLabel} {board.pinCount}-Pin GPIO Interactive Pinout</span>
                   </h3>
                   <p className="text-xs font-bold text-neutral-600 dark:text-[#b7c6c2]">
-                    Select or zoom pins for coin drop pulse detection & electronic inhibit lockout
+                    {board.soc} — {board.orientationNote}
                   </p>
                 </div>
               </div>
@@ -315,16 +354,18 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
               </button>
             </div>
 
-            {/* Modal Sub-Header Toolbar (Role switch, View Switcher & Zoom Controls) */}
+            {/* Modal Sub-Header Toolbar */}
             <div className="p-3 sm:px-6 bg-white dark:bg-[#171e19] border-b-2 border-black dark:border-[#4a6052] flex flex-wrap items-center justify-between gap-3 shrink-0">
-              {/* Target Assignment Selector */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-black uppercase text-neutral-600 dark:text-[#b7c6c2] tracking-wider shrink-0">
                   Assigning to:
                 </span>
                 <button
                   type="button"
-                  onClick={() => setAssignMode('coin')}
+                  onClick={() => {
+                    setAssignMode('coin');
+                    setAssignWarning(null);
+                  }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
                     assignMode === 'coin'
                       ? 'bg-[#ffe17c] text-black border-2 border-black shadow-neo-sm'
@@ -332,11 +373,14 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                   }`}
                 >
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500 border border-black" />
-                  <span>🪙 Coin Input (BCM {coinBcm})</span>
+                  <span>🪙 Coin Input ({coinDisplay.primary})</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAssignMode('inhibit')}
+                  onClick={() => {
+                    setAssignMode('inhibit');
+                    setAssignWarning(null);
+                  }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
                     assignMode === 'inhibit'
                       ? 'bg-[#e9d5ff] text-purple-950 border-2 border-black shadow-neo-sm'
@@ -344,13 +388,11 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                   }`}
                 >
                   <span className="w-2.5 h-2.5 rounded-full bg-purple-500 border border-black" />
-                  <span>🔒 Inhibit Out (BCM {inhibitBcm})</span>
+                  <span>🔒 Inhibit Out ({inhibitDisplay.primary})</span>
                 </button>
               </div>
 
-              {/* View Mode & Zoom Controls */}
               <div className="flex items-center gap-2">
-                {/* View Switcher */}
                 <div className="flex items-center p-0.5 rounded-xl border-2 border-black dark:border-[#4a6052] bg-[#f8f6ee] dark:bg-[#111713]">
                   <button
                     type="button"
@@ -378,7 +420,6 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                   </button>
                 </div>
 
-                {/* Zoom Controls (shown only on diagram view) */}
                 {viewTab === 'diagram' && (
                   <div className="flex items-center gap-1">
                     <button
@@ -415,9 +456,15 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
               </div>
             </div>
 
+            {assignWarning && (
+              <div className="mx-4 mt-3 p-2.5 rounded-xl bg-[#ff5f57] text-black border-2 border-black text-xs font-bold flex items-center gap-2 shrink-0">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{assignWarning}</span>
+              </div>
+            )}
+
             {/* Modal Body */}
             <div className="flex-1 overflow-auto bg-[#f8f6ee] dark:bg-[#111713] p-4 sm:p-6 flex flex-col items-center min-h-[350px]">
-              {/* TAB 1: Zoomable Interactive SVG Diagram */}
               {viewTab === 'diagram' && (
                 <div className="w-full flex flex-col items-center">
                   <div
@@ -425,47 +472,43 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                     style={{ transform: `scale(${zoom})` }}
                   >
                     <svg
-                      viewBox="0 0 520 720"
-                      width={520}
-                      height={720}
+                      viewBox={`0 0 540 ${svgHeight}`}
+                      width={540}
+                      height={svgHeight}
                       className="select-none drop-shadow-md"
                       style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                     >
-                      {/* Raspberry Pi Header Board */}
                       <rect
-                        x="160"
+                        x="170"
                         y="12"
                         width="88"
-                        height="696"
+                        height={boardHeight}
                         rx="12"
                         fill="#1c241f"
                         stroke="#000000"
                         strokeWidth="3"
                       />
 
-                      {/* Header Mounting Indication */}
-                      <text x="204" y="28" textAnchor="middle" fill="#64748b" fontSize="8" fontWeight="bold">
+                      <text x="214" y="28" textAnchor="middle" fill="#64748b" fontSize="8" fontWeight="bold">
                         ▲ PIN 1 & 2
                       </text>
-                      <text x="204" y="700" textAnchor="middle" fill="#64748b" fontSize="8" fontWeight="bold">
-                        PIN 39 & 40 ▼
+                      <text x="214" y={svgHeight - 20} textAnchor="middle" fill="#64748b" fontSize="8" fontWeight="bold">
+                        PIN {board.pinCount - 1} & {board.pinCount} ▼
                       </text>
 
                       {pairs.map(([leftPin, rightPin], rowIdx) => {
                         const y = 46 + rowIdx * 32;
-                        const leftBcm = leftPin.bcm;
-                        const rightBcm = rightPin.bcm;
-                        const leftClickable = leftBcm !== null;
-                        const rightClickable = rightBcm !== null;
+                        const leftClickable = leftPin.gpio !== null;
+                        const rightClickable = rightPin.gpio !== null;
                         const leftColor = getPinColor(leftPin, coinBcm, inhibitBcm, hoveredPhysical);
                         const rightColor = getPinColor(rightPin, coinBcm, inhibitBcm, hoveredPhysical);
                         const leftShake = shakePin === leftPin.physical;
                         const rightShake = shakePin === rightPin.physical;
 
-                        const leftIsCoin = leftBcm === coinBcm;
-                        const leftIsInhibit = leftBcm === inhibitBcm;
-                        const rightIsCoin = rightBcm === coinBcm;
-                        const rightIsInhibit = rightBcm === inhibitBcm;
+                        const leftIsCoin = leftPin.gpio === coinBcm;
+                        const leftIsInhibit = leftPin.gpio === inhibitBcm;
+                        const rightIsCoin = rightPin.gpio === coinBcm;
+                        const rightIsInhibit = rightPin.gpio === inhibitBcm;
 
                         return (
                           <g key={rowIdx}>
@@ -477,10 +520,9 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                               style={{ cursor: leftClickable ? 'pointer' : 'not-allowed' }}
                               className={leftShake ? 'animate-bounce' : ''}
                             >
-                              {/* Selection Highlight Ring */}
                               {(leftIsCoin || leftIsInhibit) && (
                                 <circle
-                                  cx="180"
+                                  cx="190"
                                   cy={y}
                                   r="16"
                                   fill="none"
@@ -490,15 +532,11 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                 />
                               )}
                               {hoveredPhysical === leftPin.physical && (
-                                <circle cx="180" cy={y} r="16" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.8" />
+                                <circle cx="190" cy={y} r="16" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.8" />
                               )}
-
-                              {/* Invisible larger click target */}
-                              <circle cx="180" cy={y} r="16" fill="transparent" />
-
-                              {/* Physical Pin Circle */}
+                              <circle cx="190" cy={y} r="16" fill="transparent" />
                               <circle
-                                cx="180"
+                                cx="190"
                                 cy={y}
                                 r="11"
                                 fill={leftColor}
@@ -507,7 +545,7 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                 opacity={leftClickable ? 1 : 0.8}
                               />
                               <text
-                                x="180"
+                                x="190"
                                 y={y + 3.5}
                                 textAnchor="middle"
                                 fill="#000000"
@@ -516,10 +554,8 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                               >
                                 {leftPin.physical}
                               </text>
-
-                              {/* Left Pin Function Label */}
                               <text
-                                x="150"
+                                x="160"
                                 y={y + 3.5}
                                 textAnchor="end"
                                 fill={leftIsCoin ? '#d97706' : leftIsInhibit ? '#9333ea' : '#1e293b'}
@@ -527,7 +563,7 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                 fontWeight="800"
                                 className="dark:fill-slate-300"
                               >
-                                {leftBcm !== null ? `BCM ${leftBcm}` : leftPin.name}
+                                {formatSvgPinLabel(leftPin)}
                               </text>
                             </g>
 
@@ -539,10 +575,9 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                               style={{ cursor: rightClickable ? 'pointer' : 'not-allowed' }}
                               className={rightShake ? 'animate-bounce' : ''}
                             >
-                              {/* Selection Highlight Ring */}
                               {(rightIsCoin || rightIsInhibit) && (
                                 <circle
-                                  cx="228"
+                                  cx="238"
                                   cy={y}
                                   r="16"
                                   fill="none"
@@ -552,15 +587,11 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                 />
                               )}
                               {hoveredPhysical === rightPin.physical && (
-                                <circle cx="228" cy={y} r="16" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.8" />
+                                <circle cx="238" cy={y} r="16" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.8" />
                               )}
-
-                              {/* Invisible larger click target */}
-                              <circle cx="228" cy={y} r="16" fill="transparent" />
-
-                              {/* Physical Pin Circle */}
+                              <circle cx="238" cy={y} r="16" fill="transparent" />
                               <circle
-                                cx="228"
+                                cx="238"
                                 cy={y}
                                 r="11"
                                 fill={rightColor}
@@ -569,7 +600,7 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                 opacity={rightClickable ? 1 : 0.8}
                               />
                               <text
-                                x="228"
+                                x="238"
                                 y={y + 3.5}
                                 textAnchor="middle"
                                 fill="#000000"
@@ -578,10 +609,8 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                               >
                                 {rightPin.physical}
                               </text>
-
-                              {/* Right Pin Function Label */}
                               <text
-                                x="258"
+                                x="268"
                                 y={y + 3.5}
                                 textAnchor="start"
                                 fill={rightIsCoin ? '#d97706' : rightIsInhibit ? '#9333ea' : '#1e293b'}
@@ -589,7 +618,7 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                 fontWeight="800"
                                 className="dark:fill-slate-300"
                               >
-                                {rightBcm !== null ? `BCM ${rightBcm}` : rightPin.name}
+                                {formatSvgPinLabel(rightPin)}
                               </text>
                             </g>
                           </g>
@@ -600,10 +629,8 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                 </div>
               )}
 
-              {/* TAB 2: Searchable Quick Reference Table */}
               {viewTab === 'list' && (
                 <div className="w-full space-y-3">
-                  {/* Filter & Search Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="relative flex-1 min-w-[200px]">
                       <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
@@ -611,7 +638,7 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                         type="text"
                         value={searchFilter}
                         onChange={(e) => setSearchFilter(e.target.value)}
-                        placeholder="Search by BCM #, physical pin, name (e.g. BCM 4, UART, I2C)..."
+                        placeholder={`Search by ${board.gpioLabel} #, port (e.g. PA6, PC9), physical pin...`}
                         className="w-full pl-9 pr-3 py-2 text-xs font-bold rounded-xl border-2 border-black bg-white dark:bg-[#1c241f] text-black dark:text-white shadow-neo-sm focus:outline-none focus:ring-2 focus:ring-black"
                       />
                     </div>
@@ -626,7 +653,7 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                             : 'bg-white dark:bg-[#1c241f] text-neutral-600 dark:text-[#b7c6c2]'
                         }`}
                       >
-                        All 40 Pins
+                        All {board.pinCount} Pins
                       </button>
                       <button
                         type="button"
@@ -653,14 +680,13 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                     </div>
                   </div>
 
-                  {/* Table */}
                   <div className="overflow-x-auto rounded-xl border-2 border-black shadow-neo-sm">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-[#ffe17c] text-black font-black uppercase text-[10px] tracking-wider border-b-2 border-black">
                         <tr>
                           <th className="p-2.5">Physical Pin</th>
-                          <th className="p-2.5">BCM GPIO</th>
-                          <th className="p-2.5">WiringPi</th>
+                          <th className="p-2.5">{board.gpioLabel} Line</th>
+                          <th className="p-2.5">Port / Alias</th>
                           <th className="p-2.5">Name / Purpose</th>
                           <th className="p-2.5">Current Role</th>
                           <th className="p-2.5 text-right">Quick Assign</th>
@@ -675,9 +701,9 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                           </tr>
                         ) : (
                           filteredPins.map((p) => {
-                            const isCoin = p.bcm === coinBcm;
-                            const isInhibit = p.bcm === inhibitBcm;
-                            const isAssignable = p.bcm !== null;
+                            const isCoin = p.gpio === coinBcm;
+                            const isInhibit = p.gpio === inhibitBcm;
+                            const isAssignable = p.gpio !== null;
 
                             return (
                               <tr
@@ -690,16 +716,16 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                   Pin {p.physical}
                                 </td>
                                 <td className="p-2.5 font-mono font-black">
-                                  {p.bcm !== null ? (
+                                  {p.gpio !== null ? (
                                     <span className={isCoin ? 'text-amber-600 dark:text-[#ffe17c]' : isInhibit ? 'text-purple-600 dark:text-purple-300' : 'text-emerald-600 dark:text-emerald-400'}>
-                                      BCM {p.bcm}
+                                      {board.gpioLabel} {p.gpio}
                                     </span>
                                   ) : (
                                     <span className="text-neutral-400">—</span>
                                   )}
                                 </td>
-                                <td className="p-2.5 font-mono text-neutral-500">
-                                  {p.wiringPi !== null ? `WP ${p.wiringPi}` : '—'}
+                                <td className="p-2.5 font-mono text-neutral-600 dark:text-neutral-300">
+                                  {p.portName || (p.wiringPi !== null ? `WP ${p.wiringPi}` : '—')}
                                 </td>
                                 <td className="p-2.5 font-bold text-black dark:text-white">
                                   {p.name}
@@ -720,7 +746,12 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                       Available
                                     </span>
                                   )}
-                                  {!isCoin && !isInhibit && p.bcm === null && (
+                                  {!isCoin && !isInhibit && p.type === 'gpio_output_only' && (
+                                    <span className="text-amber-600 dark:text-amber-400 font-bold text-[11px]">
+                                      Output Only (Inhibit OK)
+                                    </span>
+                                  )}
+                                  {!isCoin && !isInhibit && p.gpio === null && (
                                     <span className="text-neutral-400 text-[11px]">Power / GND</span>
                                   )}
                                 </td>
@@ -733,11 +764,14 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                                           setAssignMode('coin');
                                           handlePinClick(p);
                                         }}
-                                        disabled={isCoin}
+                                        disabled={isCoin || !p.interruptCapable}
+                                        title={!p.interruptCapable ? 'No hardware edge interrupt (EINT) on this pin' : 'Assign as Coin Input'}
                                         className={`px-2 py-1 rounded-md text-[10px] font-extrabold border-2 border-black transition-all cursor-pointer ${
                                           isCoin
                                             ? 'bg-amber-400 text-black opacity-60 cursor-default'
-                                            : 'bg-[#ffe17c] text-black shadow-neo-sm hover:translate-x-[1px] hover:translate-y-[1px]'
+                                            : !p.interruptCapable
+                                              ? 'bg-neutral-200 text-neutral-500 opacity-50 cursor-not-allowed'
+                                              : 'bg-[#ffe17c] text-black shadow-neo-sm hover:translate-x-[1px] hover:translate-y-[1px]'
                                         }`}
                                       >
                                         Set Coin
@@ -796,9 +830,11 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                         <span className="font-extrabold text-sm text-black dark:text-white">
                           Physical Pin {activeInspectPin.physical}
                         </span>
-                        {activeInspectPin.bcm !== null && (
+                        {activeInspectPin.gpio !== null && (
                           <Badge variant="primary" className="text-[10px]">
-                            BCM {activeInspectPin.bcm}
+                            {activeInspectPin.portName && board.id !== 'rpi'
+                              ? `${activeInspectPin.portName} (GPIO ${activeInspectPin.gpio})`
+                              : `${board.gpioLabel} ${activeInspectPin.gpio}`}
                           </Badge>
                         )}
                         {activeInspectPin.wiringPi !== null && (
@@ -811,40 +847,39 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                         </span>
                       </div>
                       <div className="text-[11px] font-bold text-neutral-500 dark:text-[#b7c6c2] mt-0.5">
-                        {activeInspectPin.bcm === coinBcm && (
+                        {activeInspectPin.gpio === coinBcm && (
                           <span className="text-amber-600 dark:text-[#ffe17c]">
                             ● Currently assigned as Coin Input pin
                           </span>
                         )}
-                        {activeInspectPin.bcm === inhibitBcm && (
+                        {activeInspectPin.gpio === inhibitBcm && (
                           <span className="text-purple-600 dark:text-purple-300">
                             ● Currently assigned as Inhibit Output pin
                           </span>
                         )}
                         {activeInspectPin.type === 'gpio' &&
-                          activeInspectPin.bcm !== coinBcm &&
-                          activeInspectPin.bcm !== inhibitBcm && (
+                          activeInspectPin.gpio !== coinBcm &&
+                          activeInspectPin.gpio !== inhibitBcm && (
                             <span className="text-emerald-600 dark:text-emerald-400">
-                              ✓ Safe general-purpose GPIO
+                              ✓ Safe general-purpose GPIO (EINT interrupt capable)
                             </span>
                           )}
                         {RESERVED_TYPES.has(activeInspectPin.type) &&
-                          activeInspectPin.bcm !== coinBcm &&
-                          activeInspectPin.bcm !== inhibitBcm && (
+                          activeInspectPin.gpio !== coinBcm &&
+                          activeInspectPin.gpio !== inhibitBcm && (
                             <span className="text-amber-600 dark:text-amber-400 flex items-center gap-1">
                               <AlertTriangle className="w-3 h-3 inline" />
-                              Hardware bus ({RESERVED_LABELS[activeInspectPin.type]}) — verify no I2C/SPI shield is attached
+                              {RESERVED_LABELS[activeInspectPin.type] || 'Reserved peripheral'}
                             </span>
                           )}
-                        {activeInspectPin.bcm === null && (
+                        {activeInspectPin.gpio === null && (
                           <span className="text-neutral-400">Power / Ground pin — not software controllable</span>
                         )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Direct One-Click Button for this inspected pin */}
-                  {activeInspectPin.bcm !== null && (
+                  {activeInspectPin.gpio !== null && (
                     <Button
                       size="sm"
                       variant="primary"
@@ -853,26 +888,29 @@ export function GpioPinSelector({ coinBcm, inhibitBcm, onChange }: GpioPinSelect
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>
-                        Assign to {assignMode === 'coin' ? 'Coin Input' : 'Inhibit Output'} (BCM {activeInspectPin.bcm})
+                        Assign to {assignMode === 'coin' ? 'Coin Input' : 'Inhibit Output'} (
+                        {activeInspectPin.portName && board.id !== 'rpi'
+                          ? activeInspectPin.portName
+                          : `${board.gpioLabel} ${activeInspectPin.gpio}`})
                       </span>
                     </Button>
                   )}
                 </div>
               ) : (
                 <div className="text-xs font-bold text-neutral-500 text-center py-1">
-                  Click or hover any pin on the Raspberry Pi board to inspect and assign it.
+                  Click or hover any pin on the {board.shortLabel} header to inspect and assign it.
                 </div>
               )}
             </div>
 
-            {/* Modal Footer (Color Legend & Done Button) */}
+            {/* Modal Footer */}
             <div className="p-3 sm:px-6 bg-[#f8f6ee] dark:bg-[#111713] border-t-2 border-black dark:border-[#4a6052] flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-bold text-neutral-700 dark:text-[#b7c6c2]">
                 {[
-                  { color: '#22c55e', label: 'Safe GPIO' },
+                  { color: '#22c55e', label: 'Safe GPIO (IRQ)' },
                   { color: '#f59e0b', label: '🪙 Coin Input' },
                   { color: '#c084fc', label: '🔒 Inhibit Out' },
-                  { color: '#78716c', label: 'Reserved' },
+                  { color: '#78716c', label: 'Bus / Output Only' },
                   { color: '#ef4444', label: '3.3V / 5V' },
                   { color: '#475569', label: 'Ground' },
                 ].map(({ color, label }) => (

@@ -585,6 +585,16 @@ if command -v sqlite3 >/dev/null 2>&1 && [ -f "$TARGET_PORTAL/prisma/dev.db" ]; 
     fi
 fi
 
+# Verify and install 32-bit ARM Prisma SQLite adapter if needed
+case "$(uname -m)" in
+    armv7*|armv6*|armhf)
+        if [ ! -d "$TARGET_PORTAL/node_modules/@prisma/adapter-better-sqlite3" ] || [ ! -d "$TARGET_PORTAL/node_modules/better-sqlite3" ]; then
+            echo -e "--> Installing SQLite WASM driver adapter for 32-bit ARM ($(uname -m))..."
+            (cd "$TARGET_PORTAL" && npm install --no-save --omit=dev @prisma/adapter-better-sqlite3@6.19.3 --loglevel=error) || true
+        fi
+        ;;
+esac
+
 # Ensure proper ownership and permissions for portal SQLite database & .env files
 if [ "$EUID" -eq 0 ]; then
     chown -R "${CURRENT_USER}:${CURRENT_USER}" "$TARGET_PORTAL" 2>/dev/null || true
@@ -648,15 +658,20 @@ if [ -z "$PORTAL_IP" ]; then
     PORTAL_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' || hostname -I 2>/dev/null | awk '{print $1}' || echo "")
 fi
 
+ROUTER_MODE="${ROUTER_MODE:-}"
 for DENV in "$TARGET_DAEMON/.env" "$DAEMON_DIR/.env" "$ROOT_DIR/pisowifi-daemon/.env"; do
     if [ -f "$DENV" ]; then
         ENV_ROUTER_USER=$(read_env_val "$DENV" "ROUTER_SSH_USER")
         [ -n "$ENV_ROUTER_USER" ] && ROUTER_USER="$ENV_ROUTER_USER"
+        ENV_ROUTER_MODE=$(read_env_val "$DENV" "ROUTER_MODE")
+        [ -n "$ENV_ROUTER_MODE" ] && ROUTER_MODE="$ENV_ROUTER_MODE"
         break
     fi
 done
 
-if [ -f "$SETUP_SCRIPT" ] && ping -c 1 -W 2 "$ROUTER_IP" >/dev/null 2>&1; then
+if [ "$ROUTER_MODE" = "local_linux" ] || [ "$ROUTER_MODE" = "local" ]; then
+    echo -e "${GREEN}✓ USB-to-LAN Local Gateway mode (${ROUTER_MODE}) active — skipping OpenWrt SSH update.${NC}"
+elif [ -f "$SETUP_SCRIPT" ] && ping -c 1 -W 2 "$ROUTER_IP" >/dev/null 2>&1; then
     SSH_KEY_ARG=""
     if [ -f /root/.ssh/id_rsa ]; then
         SSH_KEY_ARG="-i /root/.ssh/id_rsa"

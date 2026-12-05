@@ -19,6 +19,7 @@ import {
   isPrivateLanIpv4,
   isValidIpv4,
 } from '../services/router-controller.js';
+import { resolvePinForBoard } from '../services/board-profiles.js';
 
 let passed = 0;
 
@@ -405,6 +406,50 @@ async function runTests() {
       if (prevSatSecret === undefined) delete process.env.SATELLITE_SECRET;
       else process.env.SATELLITE_SECRET = prevSatSecret;
     }
+  });
+
+  await test('resolvePinForBoard maps rpi, orangepi_one, and orangepi_zero3 pins accurately', () => {
+    assert.deepEqual(resolvePinForBoard(4, 'rpi'), { bcm: 4, physical: 7 });
+    assert.deepEqual(resolvePinForBoard(6, 'orangepi_one'), { bcm: 6, physical: 7, portName: 'PA6' });
+    assert.deepEqual(resolvePinForBoard(1, 'orangepi_one'), { bcm: 1, physical: 11, portName: 'PA1' });
+    assert.deepEqual(resolvePinForBoard(0, 'orangepi_one'), { bcm: 0, physical: 13, portName: 'PA0' });
+    assert.deepEqual(resolvePinForBoard(73, 'orangepi_zero3'), { bcm: 73, physical: 7, portName: 'PC9' });
+  });
+
+  await test('RouterController local_linux mode supports USB-to-LAN gateway operations without OpenWrt UCI', async () => {
+    const rc = new RouterController({
+      mode: 'local_linux',
+      host: '10.0.0.1',
+      lanInterface: 'enx00e04c',
+      wanInterface: 'eth0',
+    });
+
+    assert.deepEqual(rc.getCapabilities(), {
+      kickStation: false,
+      wifiConfig: false,
+      rssi: false,
+      qos: true,
+      gatewayType: 'local_linux',
+    });
+
+    const wifiMacs = await rc.getAssociatedWifiMacs();
+    assert.deepEqual(wifiMacs, { ok: true, macs: [], stationScanSupported: false });
+
+    const commands: string[] = [];
+    rc.executeCommand = async (cmd: string) => {
+      commands.push(cmd);
+      return { stdout: 'DNS_OK', stderr: '', code: 0 };
+    };
+
+    const dnsRes = await rc.setPortalDns('piso.local', '10.0.0.1');
+    assert.equal(dnsRes.success, true);
+    assert.equal(commands[0].includes('uci'), false);
+    assert.equal(commands[0].includes('/etc/dnsmasq.d/openpiso-gateway.conf'), true);
+
+    const deauthRes = await rc.deauthorize('aa:bb:cc:dd:ee:ff');
+    assert.equal(deauthRes.success, true);
+    assert.equal(commands[1].includes('dev enx00e04c'), true);
+    assert.equal(commands[1].includes('/var/lib/misc/dnsmasq.leases'), true);
   });
 
   console.log(`\nAll ${passed} daemon tests passed.`);

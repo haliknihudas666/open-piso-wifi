@@ -8,6 +8,13 @@ generator client {
   binaryTargets = ["native", "debian-openssl-3.0.x", "linux-arm64-openssl-3.0.x"]
 }
 
+generator clientWasm {
+  provider        = "prisma-client-js"
+  previewFeatures = ["queryCompiler", "driverAdapters"]
+  engineType      = "client"
+  output          = "../node_modules/.prisma/client-wasm"
+}
+
 // Key-Value system configuration
 // e.g. "minutes_per_peso" = "10", "portal_title" = "OpenPisoWifi", "admin_pin" = "1234", "portal_domain" = "wifi.local", "router_ip" = "192.168.1.1", "portal_ip" = "192.168.1.240"
 model Setting {

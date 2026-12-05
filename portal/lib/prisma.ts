@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 
 import path from 'path';
 import fs from 'fs';
+import { createRequire } from 'node:module';
 
 /**
  * Determine the actual SQLite database path and prevent "Error code 14: Unable to open the database file".
@@ -61,16 +62,37 @@ const globalForPrisma = globalThis as unknown as {
   pragmaInitPromise: Promise<void> | undefined;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
+function createPrismaClient(dbUrl: string): PrismaClient {
+  const logLevels: ('error' | 'warn')[] =
+    process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'];
+
+  if (process.arch === 'arm' || process.env.PRISMA_USE_WASM_ADAPTER === '1') {
+    const req = createRequire(path.join(process.cwd(), 'package.json'));
+    const adapterMod = req('@prisma/adapter-better-sqlite3');
+    const PrismaBetterSQLite3 =
+      adapterMod.PrismaBetterSQLite3 ?? adapterMod.PrismaBetterSqlite3;
+    const { PrismaClient: WasmPrismaClient } = req(
+      path.join(process.cwd(), 'node_modules', '.prisma', 'client-wasm')
+    );
+    const sqliteUrl = dbUrl.split('?')[0] || dbUrl;
+    const adapter = new PrismaBetterSQLite3({ url: sqliteUrl });
+    return new WasmPrismaClient({
+      adapter,
+      log: logLevels,
+    }) as unknown as PrismaClient;
+  }
+
+  return new PrismaClient({
     datasources: {
       db: {
-        url: resolvedDbUrl,
+        url: dbUrl,
       },
     },
-    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+    log: logLevels,
   });
+}
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient(resolvedDbUrl);
 
 // Always store singleton on globalThis to prevent multiple connection pools in production standalone
 globalForPrisma.prisma = prisma;

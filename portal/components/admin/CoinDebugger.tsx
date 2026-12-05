@@ -21,6 +21,7 @@ import {
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { getBoardDefinition, formatPinDisplay } from '@/lib/board-pinouts';
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
@@ -77,6 +78,9 @@ export function CoinDebugger() {
 
   const state = data?.currentState;
   const events: CoinEvent[] = data?.events ?? [];
+  const boardDef = getBoardDefinition(state?.boardProfile);
+  const coinDisplay = formatPinDisplay(state?.boardProfile, state?.coinBcm);
+  const inhibitDisplay = formatPinDisplay(state?.boardProfile, state?.inhibitBcm);
 
   async function handleEnable() {
     setIsEnabling(true);
@@ -210,9 +214,9 @@ export function CoinDebugger() {
               <Cpu className="w-5 h-5" />
             </div>
             <div>
-              <CardTitle>Hardware GPIO Status</CardTitle>
+              <CardTitle>Hardware GPIO Status ({boardDef.shortLabel})</CardTitle>
               <p className="text-xs text-neutral-600 dark:text-[#b7c6c2] font-semibold">
-                Raspberry Pi physical header & CL-168 coin acceptor connection
+                {state?.detectedBoardModel || boardDef.label} · backend: {state?.gpioBackend ?? boardDef.defaultBackend} · Weiyu WY-616 / Allan / CL-168
               </p>
             </div>
           </div>
@@ -228,13 +232,13 @@ export function CoinDebugger() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] shadow-neo-sm text-center">
             <div className="text-[10px] font-black uppercase text-neutral-600 dark:text-[#b7c6c2] mb-1">Coin Pin</div>
-            <div className="font-black text-black dark:text-[#ffe17c] text-base font-display">BCM {state?.coinBcm ?? '—'}</div>
-            <div className="text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">Pin {state?.coinBcm != null ? (BCM_TO_PHYSICAL[state.coinBcm] ?? '?') : '—'}</div>
+            <div className="font-black text-black dark:text-[#ffe17c] text-base font-display">{coinDisplay.primary}</div>
+            <div className="text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">{coinDisplay.secondary}</div>
           </div>
           <div className="p-3 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] shadow-neo-sm text-center">
             <div className="text-[10px] font-black uppercase text-neutral-600 dark:text-[#b7c6c2] mb-1">Inhibit Pin</div>
-            <div className="font-black text-black dark:text-[#ffe17c] text-base font-display">BCM {state?.inhibitBcm ?? '—'}</div>
-            <div className="text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">Pin {state?.inhibitBcm != null ? (BCM_TO_PHYSICAL[state.inhibitBcm] ?? '?') : '—'}</div>
+            <div className="font-black text-black dark:text-[#ffe17c] text-base font-display">{inhibitDisplay.primary}</div>
+            <div className="text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">{inhibitDisplay.secondary}</div>
             <div className="mt-1 text-[9px] font-black uppercase text-purple-600 dark:text-purple-400 leading-tight">
               {state?.inhibitActiveHigh ? 'Default HIGH (Built-in)' : 'Default LOW (Relay)'}
             </div>
@@ -385,13 +389,13 @@ export function CoinDebugger() {
         <div className="mt-3.5 p-3.5 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] shadow-neo-sm text-xs font-mono text-black dark:text-white space-y-1">
           <div className="flex items-center gap-1.5 font-bold font-sans text-sm mb-1.5">
             <AlertTriangle className="w-4 h-4 text-amber-500" />
-            <span>CL-168 Wiring Reference (Physical & BCM Pinout)</span>
+            <span>Coin Acceptor Wiring Reference ({boardDef.shortLabel} — Weiyu WY-616 / Allan / CL-168)</span>
           </div>
           <div className="space-y-1 font-bold text-[11px]">
-            <div><span className="font-extrabold text-red-600 dark:text-red-400">RED</span> → +12V / +5V Power supply</div>
-            <div><span className="font-extrabold text-neutral-600 dark:text-neutral-400">BLACK</span> → GND Common Ground</div>
-            <div><span className="font-extrabold text-amber-600 dark:text-[#ffe17c]">YELLOW/WHITE</span> → 10kΩ → BCM {state?.coinBcm ?? 4} (Physical Pin {state?.coinBcm != null ? (BCM_TO_PHYSICAL[state.coinBcm] ?? '?') : 7}) ✅</div>
-            <div><span className="font-extrabold text-blue-600 dark:text-blue-400">BLUE</span> → BCM {state?.inhibitBcm ?? 17} (Physical Pin {state?.inhibitBcm != null ? (BCM_TO_PHYSICAL[state.inhibitBcm] ?? '?') : 11}) [Inhibit]</div>
+            <div><span className="font-extrabold text-red-600 dark:text-red-400">RED</span> → +12V Power supply (DC)</div>
+            <div><span className="font-extrabold text-neutral-600 dark:text-neutral-400">BLACK</span> → GND Common Ground (tie 12V PSU GND to SBC GND)</div>
+            <div><span className="font-extrabold text-amber-600 dark:text-[#ffe17c]">WHITE/COIN</span> → 10kΩ pull-up / divider → {coinDisplay.primary} ({coinDisplay.secondary}) ✅</div>
+            <div><span className="font-extrabold text-blue-600 dark:text-blue-400">BLUE/COUNTER</span> → {inhibitDisplay.primary} ({inhibitDisplay.secondary}) [Inhibit]</div>
           </div>
           <div className="mt-2 text-[10px] font-sans font-semibold text-neutral-500 dark:text-neutral-400 border-t border-black/10 dark:border-white/10 pt-1.5">
             Edge: FALLING · Pull-up: Enabled · Debounce: 0ms (software 300ms pulse-train window) · HIGH = Blocked
@@ -464,11 +468,3 @@ export function CoinDebugger() {
     </div>
   );
 }
-
-// BCM → Physical lookup used in this component
-const BCM_TO_PHYSICAL: Record<number, number> = {
-  0: 27, 1: 28, 2: 3, 3: 5, 4: 7, 5: 29, 6: 31, 7: 26,
-  8: 24, 9: 21, 10: 19, 11: 23, 12: 32, 13: 33, 14: 8, 15: 10,
-  16: 36, 17: 11, 18: 12, 19: 35, 20: 38, 21: 40, 22: 15, 23: 16,
-  24: 18, 25: 22, 26: 37, 27: 13,
-};

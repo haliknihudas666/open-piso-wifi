@@ -19,6 +19,10 @@ export function SystemHealthCard() {
 
   const rpi = data?.rpi;
   const router = data?.router;
+  const isLocalGateway = data?.gatewayType === 'local_linux';
+  const hostTitle = rpi?.boardModel && !/raspberry pi/i.test(rpi.boardModel)
+    ? `🖥️ ${rpi.boardModel}`
+    : '🍓 Raspberry Pi Paywall';
 
   const tempColor =
     (rpi?.cpuTempC || 0) < 55
@@ -46,7 +50,11 @@ export function SystemHealthCard() {
           </div>
           <div>
             <CardTitle>Hardware Health & Telemetry</CardTitle>
-            <p className="text-xs text-neutral-600 dark:text-[#b7c6c2] font-semibold">Real-time status of Raspberry Pi & OpenWrt router</p>
+            <p className="text-xs text-neutral-600 dark:text-[#b7c6c2] font-semibold">
+              {isLocalGateway
+                ? 'Real-time status of SBC controller & Universal USB-to-LAN Gateway'
+                : 'Real-time status of SBC controller & OpenWrt router'}
+            </p>
           </div>
         </div>
 
@@ -68,7 +76,7 @@ export function SystemHealthCard() {
           <div className="flex items-center justify-between border-b-2 border-black/10 dark:border-white/10 pb-2">
             <div>
               <span className="text-xs font-black uppercase text-black dark:text-white flex items-center gap-1.5 font-display">
-                🍓 Raspberry Pi Paywall
+                {hostTitle}
               </span>
               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-white dark:bg-[#1c241f] border border-black dark:border-[#4a6052] text-black dark:text-white flex items-center gap-1 shadow-neo-sm">
@@ -143,21 +151,25 @@ export function SystemHealthCard() {
           </div>
         </div>
 
-        {/* OpenWrt Router Telemetry */}
+        {/* Gateway / Router Telemetry */}
         <div className="p-4 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] space-y-3.5 shadow-neo-sm">
           <div className="flex items-center justify-between border-b-2 border-black/10 dark:border-white/10 pb-2">
             <span className="text-xs font-black uppercase text-black dark:text-white flex items-center gap-1.5 font-display">
-              📡 Ruijie OpenWrt Router
+              {isLocalGateway ? '🌐 Local Linux Gateway (USB-to-LAN)' : '📡 Ruijie OpenWrt Router'}
             </span>
-            <Badge variant="info" className="text-[10px] py-0 font-bold">192.168.1.1</Badge>
+            <Badge variant="info" className="text-[10px] py-0 font-bold">
+              {data?.routerIp || '192.168.1.1'}
+            </Badge>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
-            {/* Wi-Fi Clients */}
+            {/* Clients */}
             <div className="p-3 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] shadow-neo-sm flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Wifi className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                <span className="font-extrabold text-neutral-700 dark:text-[#b7c6c2]">Wi-Fi Stations</span>
+                <span className="font-extrabold text-neutral-700 dark:text-[#b7c6c2]">
+                  {isLocalGateway ? 'LAN Clients' : 'Wi-Fi Stations'}
+                </span>
               </div>
               <span className="font-mono font-black text-cyan-600 dark:text-cyan-400 text-xs">
                 {router?.totalClients || 0} online

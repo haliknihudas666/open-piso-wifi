@@ -305,10 +305,16 @@ export class RouterController {
       privateKeyPath: process.env.ROUTER_SSH_KEY_PATH || (isLinux ? '/root/.ssh/id_rsa' : undefined),
       password: process.env.ROUTER_PASSWORD || undefined,
       mode: (process.env.ROUTER_MODE as RouterMode) || defaultMode,
+      lanInterface: sanitizeInterface(process.env.LAN_IFACE) || undefined,
+      wanInterface: sanitizeInterface(process.env.WAN_IFACE) || undefined,
       ...customConfig,
     };
 
-    console.log(`[ROUTER CONTROLLER] Initialized for OpenWrt at ${this.config.host}:${this.config.port} (Mode: ${this.config.mode})`);
+    const targetLabel =
+      this.config.mode === 'local' || this.config.mode === 'local_linux'
+        ? `Local Linux Gateway (LAN: ${this.config.lanInterface || 'eth1'}, WAN: ${this.config.wanInterface || 'eth0'})`
+        : `${this.config.host}:${this.config.port}`;
+    console.log(`[ROUTER CONTROLLER] Initialized for ${targetLabel} (Mode: ${this.config.mode})`);
   }
 
   public updateConfig(newConfig: Partial<RouterConfig>) {
@@ -636,14 +642,26 @@ ${kickCommands}
         break;
 
       case 'local':
-      case 'local_linux':
+      case 'local_linux': {
+        const safeLanIf = sanitizeInterface(this.config.lanInterface) || 'eth1';
         command = `
 nft delete element inet piso piso_auth { ${mac} } 2>/dev/null || true
 nft delete element inet piso_portal piso_auth { ${mac} } 2>/dev/null || true
 sudo iptables -D PISO_AUTH -m mac --mac-source ${mac} -j ACCEPT 2>/dev/null || true
-${flushConntrack}
+CLIENT_IP=$(grep -iw "${mac}" /proc/net/arp 2>/dev/null | awk '{print $1}' | head -n1)
+[ -z "$CLIENT_IP" ] && CLIENT_IP=$(grep -iw "${mac}" /var/lib/misc/dnsmasq.leases 2>/dev/null | awk '{print $3}' | head -n1)
+[ -z "$CLIENT_IP" ] && CLIENT_IP=$(grep -iw "${mac}" /tmp/dnsmasq.leases 2>/dev/null | awk '{print $3}' | head -n1)
+[ -z "$CLIENT_IP" ] && CLIENT_IP=$(grep -iw "${mac}" /tmp/dhcp.leases 2>/dev/null | awk '{print $3}' | head -n1)
+if [ -n "$CLIENT_IP" ]; then
+  ip neigh delete "$CLIENT_IP" dev ${safeLanIf} 2>/dev/null || true
+fi
+if [ -n "$CLIENT_IP" ] && which conntrack >/dev/null 2>&1; then
+  conntrack -D -s "$CLIENT_IP" 2>/dev/null || true
+  conntrack -D -d "$CLIENT_IP" 2>/dev/null || true
+fi
         `.trim();
         break;
+      }
 
       case 'simulation':
       default:
@@ -710,7 +728,10 @@ fi
       };
     }
 
-    const testCmd = this.config.mode === 'local' ? 'uname -a' : 'cat /etc/openwrt_release || uname -a';
+    const isLocal = this.config.mode === 'local' || this.config.mode === 'local_linux';
+    const testCmd = isLocal
+      ? 'nft list table inet piso_portal >/dev/null 2>&1 && uname -srm'
+      : 'cat /etc/openwrt_release || uname -a';
     const res = await this.executeCommand(testCmd);
     const latencyMs = Date.now() - startTime;
 
@@ -722,7 +743,9 @@ fi
         port: this.config.port,
         authorizedCount: this.authorizedMacs.size,
         activeMacs: Array.from(this.authorizedMacs),
-        error: res.stderr || 'Unable to connect to OpenWrt router',
+        error: isLocal
+          ? (res.stderr || 'Local nftables table piso_portal is not loaded. Run setup-pi-gateway.sh.')
+          : (res.stderr || 'Unable to connect to OpenWrt router'),
       };
     }
 
@@ -734,7 +757,9 @@ fi
       authorizedCount: this.authorizedMacs.size,
       activeMacs: Array.from(this.authorizedMacs),
       latencyMs,
-      systemInfo: res.stdout.split('\n')[0] || 'OpenWrt Connected',
+      systemInfo: isLocal
+        ? `Local Linux Gateway (${res.stdout.split('\n')[0] || 'nftables active'})`
+        : (res.stdout.split('\n')[0] || 'OpenWrt Connected'),
     };
   }
 
@@ -757,13 +782,19 @@ fi
       };
     }
 
-    const res = await this.executeCommand('uname -a', overrideConfig);
+    const isLocal = cfg.mode === 'local' || cfg.mode === 'local_linux';
+    const checkCmd = isLocal
+      ? 'nft list table inet piso_portal >/dev/null 2>&1 && uname -sr'
+      : 'uname -a';
+    const res = await this.executeCommand(checkCmd, overrideConfig);
     const latency = Date.now() - start;
 
     if (res.code === 0) {
       return {
         success: true,
-        message: `Successfully connected to OpenWrt router at ${cfg.host}:${cfg.port}`,
+        message: isLocal
+          ? `Local Linux Gateway is active (nftables piso_portal loaded, ${res.stdout.split('\n')[0] || 'Linux'})`
+          : `Successfully connected to OpenWrt router at ${cfg.host}:${cfg.port}`,
         mode: cfg.mode,
         host: cfg.host,
         latencyMs: latency,
@@ -772,7 +803,9 @@ fi
 
     return {
       success: false,
-      message: res.stderr || `Failed to connect to ${cfg.host}:${cfg.port}`,
+      message: isLocal
+        ? (res.stderr || 'Local Linux Gateway nftables table piso_portal not active. Run setup-pi-gateway.sh.')
+        : (res.stderr || `Failed to connect to ${cfg.host}:${cfg.port}`),
       mode: cfg.mode,
       host: cfg.host,
     };
@@ -871,6 +904,17 @@ SEC5G=$(find_ap_sec "$RADIO_5G")
       return { ...this.simWifiState };
     }
 
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      return {
+        ssid2g: '',
+        ssid5g: '',
+        channel2g: '',
+        channel5g: '',
+        disabled2g: false,
+        disabled5g: false,
+      };
+    }
+
     const command = `
 ${this.getRadioDiscoveryShellHelper()}
 
@@ -967,6 +1011,13 @@ echo "DIS_5G: $DIS_5G"
       return { success: true };
     }
 
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      return {
+        success: false,
+        error: 'External Access Point manages Wi-Fi SSIDs in USB-to-LAN Gateway mode.',
+      };
+    }
+
     const cmds: string[] = [this.getRadioDiscoveryShellHelper()];
     if (cleanSsid2g) {
       const q2 = shellSingleQuote(cleanSsid2g);
@@ -1050,6 +1101,9 @@ ip neigh flush dev ${safeLanIf} nud permanent 2>/dev/null || true
       };
     }
 
+    const isLocal = this.config.mode === 'local' || this.config.mode === 'local_linux';
+    const safeLanIf = sanitizeInterface(this.config.lanInterface) || 'eth1';
+
     const command = `
 echo "UPTIME: $(cat /proc/uptime 2>/dev/null || echo '0 0')"
 echo "LOAD: $(cat /proc/loadavg 2>/dev/null || echo '0 0 0')"
@@ -1105,6 +1159,8 @@ echo "CLIENTS_5G: $C5"
 echo "DHCP_COUNT: $(
   if [ -f /tmp/dhcp.leases ]; then
     wc -l < /tmp/dhcp.leases
+  elif [ -f /var/lib/misc/dnsmasq.leases ]; then
+    wc -l < /var/lib/misc/dnsmasq.leases
   elif [ -f /tmp/dnsmasq.leases ]; then
     wc -l < /tmp/dnsmasq.leases
   elif [ -f /var/run/dhcp.leases ]; then
@@ -1113,6 +1169,7 @@ echo "DHCP_COUNT: $(
     echo 0
   fi
 )"
+echo "LAN_ARP_COUNT: $(awk -v dev="${safeLanIf}" 'NR>1 && $3!="0x0" && $4!="00:00:00:00:00:00" && $6==dev {c++} END {print c+0}' /proc/net/arp 2>/dev/null || echo 0)"
     `.trim();
 
     const res = await this.executeCommand(command);
@@ -1133,6 +1190,8 @@ echo "DHCP_COUNT: $(
     const clients2g = parseInt(map.get('CLIENTS_2G') || '0', 10);
     const clients5g = parseInt(map.get('CLIENTS_5G') || '0', 10);
     const dhcpCount = parseInt(map.get('DHCP_COUNT') || '0', 10);
+    const lanArpCount = parseInt(map.get('LAN_ARP_COUNT') || '0', 10);
+    const wirelessTotal = clients2g + clients5g;
 
     return {
       uptimeSeconds: uptimeSec,
@@ -1141,7 +1200,7 @@ echo "DHCP_COUNT: $(
       memFreeMb: Math.round(memFreeKb / 1024),
       clients2g,
       clients5g,
-      totalClients: clients2g + clients5g,
+      totalClients: isLocal && wirelessTotal === 0 ? Math.max(dhcpCount, lanArpCount) : wirelessTotal,
       dhcpLeasesCount: dhcpCount,
     };
   }
@@ -1386,18 +1445,30 @@ nft list set inet fw4 piso_blacklist 2>/dev/null || true
           }
         }
       } else if (sec.startsWith('ARP_CACHE')) {
+        const isLocal = this.config.mode === 'local' || this.config.mode === 'local_linux';
+        const safeLanIf = sanitizeInterface(this.config.lanInterface) || 'eth1';
         const lines = sec.split('\n');
         for (const line of lines) {
           // IP address HW type Flags HW address Mask Device
           // 192.168.1.101 0x1 0x2 fe:52:92:e2:84:f1 * br-lan
           const parts = line.trim().split(/\s+/);
-          if (parts.length >= 4 && parts[0] && parts[0].match(/^\d+\.\d+\.\d+\.\d+$/)) {
+          if (parts.length >= 6 && parts[0] && parts[0].match(/^\d+\.\d+\.\d+\.\d+$/)) {
             const ip = parts[0];
+            const flags = parts[2];
             const mac = normalizeMac(parts[3] || '');
-            if (mac && mac.length === 17 && mac !== '00:00:00:00:00:00') {
+            const dev = parts[5];
+            if (mac && mac.length === 17 && mac !== '00:00:00:00:00:00' && flags !== '0x0') {
               const client = clientsMap.get(mac);
               if (client && !client.ip) {
                 client.ip = ip;
+              } else if (!client && isLocal && dev === safeLanIf && ip !== this.config.host) {
+                clientsMap.set(mac, {
+                  mac,
+                  ip,
+                  band: 'LAN',
+                  interface: dev,
+                  isAuthorized: this.authorizedMacs.has(mac),
+                });
               }
             }
           }
@@ -1497,6 +1568,25 @@ nft list set inet fw4 piso_blacklist 2>/dev/null || true
       return { success: true };
     }
 
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const command = `
+nft add element inet piso piso_whitelist { ${mac} } 2>/dev/null || true
+nft add element inet piso_portal piso_whitelist { ${mac} } 2>/dev/null || true
+mkdir -p /etc/openpiso
+touch /etc/openpiso/whitelist.list
+grep -iqx "${mac}" /etc/openpiso/whitelist.list || echo "${mac}" >> /etc/openpiso/whitelist.list
+CLIENT_IP="${safeIp}"
+[ -z "$CLIENT_IP" ] && CLIENT_IP=$(grep -iw "${mac}" /proc/net/arp 2>/dev/null | awk '{print $1}' | head -n1)
+[ -z "$CLIENT_IP" ] && CLIENT_IP=$(grep -iw "${mac}" /var/lib/misc/dnsmasq.leases 2>/dev/null | awk '{print $3}' | head -n1)
+if [ -n "$CLIENT_IP" ] && which conntrack >/dev/null 2>&1; then
+  conntrack -D -s "$CLIENT_IP" 2>/dev/null || true
+  conntrack -D -d "$CLIENT_IP" 2>/dev/null || true
+fi
+      `.trim();
+      const res = await this.executeCommand(command);
+      return { success: res.code === 0, error: res.code === 0 ? undefined : res.stderr };
+    }
+
     const command = `
 nft add element inet piso piso_whitelist { ${mac} } 2>/dev/null || true
 nft add element inet piso_portal piso_whitelist { ${mac} } 2>/dev/null || true
@@ -1527,6 +1617,18 @@ which conntrack >/dev/null 2>&1 && conntrack -D -m ${mac} 2>/dev/null || true
       return { success: true };
     }
 
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const command = `
+nft delete element inet piso piso_whitelist { ${mac} } 2>/dev/null || nft delete element inet piso_portal piso_whitelist { ${mac} } 2>/dev/null || true
+if [ -f /etc/openpiso/whitelist.list ]; then
+  grep -ivx "${mac}" /etc/openpiso/whitelist.list > /etc/openpiso/whitelist.list.tmp 2>/dev/null || true
+  mv /etc/openpiso/whitelist.list.tmp /etc/openpiso/whitelist.list 2>/dev/null || true
+fi
+      `.trim();
+      const res = await this.executeCommand(command);
+      return { success: res.code === 0, error: res.code === 0 ? undefined : res.stderr };
+    }
+
     const command = `
 nft delete element inet piso piso_whitelist { ${mac} } 2>/dev/null || nft delete element inet piso_portal piso_whitelist { ${mac} } 2>/dev/null || nft delete element inet fw4 piso_whitelist { ${mac} } 2>/dev/null || true
 uci del_list piso_devices.whitelist.mac="${mac}" 2>/dev/null || true
@@ -1550,6 +1652,23 @@ uci commit piso_devices 2>/dev/null || true
     if (this.config.mode === 'simulation') {
       console.log(`[SIMULATOR] Blacklisted MAC: ${mac}`);
       return { success: true };
+    }
+
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const command = `
+nft add element inet piso piso_blacklist { ${mac} } 2>/dev/null || nft add element inet piso_portal piso_blacklist { ${mac} } 2>/dev/null || true
+mkdir -p /etc/openpiso
+touch /etc/openpiso/blacklist.list
+grep -iqx "${mac}" /etc/openpiso/blacklist.list || echo "${mac}" >> /etc/openpiso/blacklist.list
+CLIENT_IP=$(grep -iw "${mac}" /proc/net/arp 2>/dev/null | awk '{print $1}' | head -n1)
+[ -z "$CLIENT_IP" ] && CLIENT_IP=$(grep -iw "${mac}" /var/lib/misc/dnsmasq.leases 2>/dev/null | awk '{print $3}' | head -n1)
+if [ -n "$CLIENT_IP" ] && which conntrack >/dev/null 2>&1; then
+  conntrack -D -s "$CLIENT_IP" 2>/dev/null || true
+  conntrack -D -d "$CLIENT_IP" 2>/dev/null || true
+fi
+      `.trim();
+      const res = await this.executeCommand(command);
+      return { success: res.code === 0, error: res.code === 0 ? undefined : res.stderr };
     }
 
     const command = `
@@ -1577,6 +1696,18 @@ which conntrack >/dev/null 2>&1 && conntrack -D -m ${mac} 2>/dev/null || true
       return { success: true };
     }
 
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const command = `
+nft delete element inet piso piso_blacklist { ${mac} } 2>/dev/null || nft delete element inet piso_portal piso_blacklist { ${mac} } 2>/dev/null || true
+if [ -f /etc/openpiso/blacklist.list ]; then
+  grep -ivx "${mac}" /etc/openpiso/blacklist.list > /etc/openpiso/blacklist.list.tmp 2>/dev/null || true
+  mv /etc/openpiso/blacklist.list.tmp /etc/openpiso/blacklist.list 2>/dev/null || true
+fi
+      `.trim();
+      const res = await this.executeCommand(command);
+      return { success: res.code === 0, error: res.code === 0 ? undefined : res.stderr };
+    }
+
     const command = `
 nft delete element inet piso piso_blacklist { ${mac} } 2>/dev/null || nft delete element inet piso_portal piso_blacklist { ${mac} } 2>/dev/null || nft delete element inet fw4 piso_blacklist { ${mac} } 2>/dev/null || true
 uci del_list piso_devices.blacklist.mac="${mac}" 2>/dev/null || true
@@ -1600,6 +1731,30 @@ uci commit piso_devices 2>/dev/null || true
 
     const cleanWhite = whitelist.map(normalizeMac).filter((m) => m && m.length === 17);
     const cleanBlack = blacklist.map(normalizeMac).filter((m) => m && m.length === 17);
+
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const cmds: string[] = [
+        'nft flush set inet piso_portal piso_whitelist 2>/dev/null || true',
+        'nft flush set inet piso piso_whitelist 2>/dev/null || true',
+        'nft flush set inet piso_portal piso_blacklist 2>/dev/null || true',
+        'nft flush set inet piso piso_blacklist 2>/dev/null || true',
+        'mkdir -p /etc/openpiso',
+        ': > /etc/openpiso/whitelist.list',
+        ': > /etc/openpiso/blacklist.list',
+      ];
+      if (cleanWhite.length > 0) {
+        cmds.push(`nft add element inet piso_portal piso_whitelist { ${cleanWhite.join(', ')} } 2>/dev/null || true`);
+        cmds.push(`nft add element inet piso piso_whitelist { ${cleanWhite.join(', ')} } 2>/dev/null || true`);
+        cmds.push(`printf '%s\\n' ${cleanWhite.join(' ')} > /etc/openpiso/whitelist.list`);
+      }
+      if (cleanBlack.length > 0) {
+        cmds.push(`nft add element inet piso_portal piso_blacklist { ${cleanBlack.join(', ')} } 2>/dev/null || true`);
+        cmds.push(`nft add element inet piso piso_blacklist { ${cleanBlack.join(', ')} } 2>/dev/null || true`);
+        cmds.push(`printf '%s\\n' ${cleanBlack.join(' ')} > /etc/openpiso/blacklist.list`);
+      }
+      await this.executeCommand(cmds.join(' && '));
+      return;
+    }
 
     const cmds: string[] = [
       'nft flush set inet piso_portal piso_whitelist 2>/dev/null || true',
@@ -1706,6 +1861,45 @@ nft list set inet fw4 piso_blacklist 2>/dev/null || true
     const configuredLanIf = sanitizeInterface(this.config.lanInterface) || '';
     const configuredWanIf = sanitizeInterface(this.config.wanInterface) || '';
 
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const localLanIf = configuredLanIf || 'eth1';
+      const localWanIf = configuredWanIf || '';
+      const localCmd = `
+LAN_IF=${shellSingleQuote(localLanIf)}
+WAN_IF=${shellSingleQuote(localWanIf)}
+[ -z "$WAN_IF" ] && WAN_IF=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}')
+mkdir -p /etc/openpiso
+cat <<QOS_EOF > /etc/openpiso/qos.conf
+DOWN=${downMbit}
+UP=${upMbit}
+LAN_IF=$LAN_IF
+WAN_IF=$WAN_IF
+QOS_EOF
+if [ "${downMbit}" -le 0 ]; then
+  tc qdisc del dev "$LAN_IF" root 2>/dev/null || true
+else
+  tc qdisc del dev "$LAN_IF" root 2>/dev/null || true
+  tc qdisc add dev "$LAN_IF" root cake bandwidth ${downMbit}mbit besteffort dual-dsthost nat 2>/dev/null || \
+  tc qdisc add dev "$LAN_IF" root cake bandwidth ${downMbit}mbit 2>/dev/null || \
+  tc qdisc add dev "$LAN_IF" root handle 1: tbf rate ${downMbit}mbit burst 64kb latency 50ms 2>/dev/null || \
+  tc qdisc add dev "$LAN_IF" root handle 1: fq_codel 2>/dev/null || true
+fi
+if [ "${upMbit}" -le 0 ]; then
+  [ -n "$WAN_IF" ] && tc qdisc del dev "$WAN_IF" root 2>/dev/null || true
+else
+  if [ -n "$WAN_IF" ]; then
+    tc qdisc del dev "$WAN_IF" root 2>/dev/null || true
+    tc qdisc add dev "$WAN_IF" root cake bandwidth ${upMbit}mbit besteffort dual-srchost nat 2>/dev/null || \
+    tc qdisc add dev "$WAN_IF" root cake bandwidth ${upMbit}mbit 2>/dev/null || \
+    tc qdisc add dev "$WAN_IF" root handle 1: tbf rate ${upMbit}mbit burst 64kb latency 50ms 2>/dev/null || true
+  fi
+fi
+echo "QOS_APPLIED: DOWN=${downMbit}M UP=${upMbit}M LAN=$LAN_IF WAN=$WAN_IF"
+      `.trim();
+      const res = await this.executeCommand(localCmd);
+      return { success: res.code === 0, error: res.code === 0 ? undefined : res.stderr };
+    }
+
     const command = `
 # 1. Disable firewall flow offloading so traffic control is not bypassed
 uci set firewall.@defaults[0].flow_offloading='0' 2>/dev/null || true
@@ -1787,6 +1981,65 @@ echo "QOS_APPLIED: DOWN=${downMbit}M UP=${upMbit}M LAN=$LAN_IF WAN=$WAN_IF"
 
     const configuredLanIf = sanitizeInterface(this.config.lanInterface) || '';
     const configuredWanIf = sanitizeInterface(this.config.wanInterface) || '';
+
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const localLanIf = configuredLanIf || 'eth1';
+      const localWanIf = configuredWanIf || '';
+      const localCmd = `
+LAN_IF=${shellSingleQuote(localLanIf)}
+WAN_IF=${shellSingleQuote(localWanIf)}
+[ -z "$WAN_IF" ] && [ -f /etc/openpiso/qos.conf ] && WAN_IF=$(grep -E '^WAN_IF=' /etc/openpiso/qos.conf | head -n1 | cut -d'=' -f2-)
+[ -z "$WAN_IF" ] && WAN_IF=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}' || echo "eth0")
+echo "=== LAN_QDISC ==="
+tc -s qdisc show dev "$LAN_IF" 2>/dev/null || true
+echo "=== WAN_QDISC ==="
+[ -n "$WAN_IF" ] && tc -s qdisc show dev "$WAN_IF" 2>/dev/null || true
+echo "=== LAN_IF ==="
+echo "$LAN_IF"
+echo "=== WAN_IF ==="
+echo "$WAN_IF"
+echo "=== UCI_QOS ==="
+if [ -f /etc/openpiso/qos.conf ]; then
+  cat /etc/openpiso/qos.conf
+else
+  echo "DOWN=0"
+  echo "UP=0"
+fi
+      `.trim();
+      const res = await this.executeCommand(localCmd);
+      const output = res.stdout || '';
+      const lanSection = output.split('=== LAN_QDISC ===')[1]?.split('=== WAN_QDISC ===')[0] || '';
+      const wanSection = output.split('=== WAN_QDISC ===')[1]?.split('=== LAN_IF ===')[0] || '';
+      const lanIf = output.split('=== LAN_IF ===')[1]?.split('=== WAN_IF ===')[0]?.trim() || localLanIf;
+      const wanIf = output.split('=== WAN_IF ===')[1]?.split('=== UCI_QOS ===')[0]?.trim() || 'eth0';
+      const uciSection = output.split('=== UCI_QOS ===')[1] || '';
+
+      const hasQdisc = (s: string) => /\b(cake|tbf|fq_codel|htb)\b/i.test(s);
+      const hasLanQos = hasQdisc(lanSection);
+      const hasWanQos = hasQdisc(wanSection);
+      const active = hasLanQos || hasWanQos;
+      let downMbps = this.parseTcMbps(lanSection);
+      let upMbps = this.parseTcMbps(wanSection);
+      if (downMbps === 0 && hasLanQos) {
+        const m = uciSection.match(/DOWN=(\d+)/);
+        if (m && m[1]) downMbps = parseInt(m[1], 10);
+      }
+      if (upMbps === 0 && hasWanQos) {
+        const m = uciSection.match(/UP=(\d+)/);
+        if (m && m[1]) upMbps = parseInt(m[1], 10);
+      }
+      return {
+        active,
+        enabled: active,
+        downloadMbps: downMbps,
+        uploadMbps: upMbps,
+        downMbps,
+        upMbps,
+        lanInterface: lanIf,
+        wanInterface: wanIf,
+        details: output.replace(/=== [A-Z_]+ ===/g, '').trim(),
+      };
+    }
 
     const command = `
 LAN_IF=${shellSingleQuote(configuredLanIf)}
@@ -1910,6 +2163,29 @@ echo "UP=$(uci -q get piso_qos.settings.upload_mbps || echo 0)"
     }
 
     const escapedDomainRegex = cleanDomain.replace(/\./g, '\\.');
+
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      const localCmd = `
+DNSMASQ_CONF="/etc/dnsmasq.d/openpiso-gateway.conf"
+if [ -f "$DNSMASQ_CONF" ]; then
+  grep -v -E "^address=/${escapedDomainRegex}/" "$DNSMASQ_CONF" > "${'$'}DNSMASQ_CONF.tmp" 2>/dev/null || true
+  mv "${'$'}DNSMASQ_CONF.tmp" "$DNSMASQ_CONF"
+  echo "address=/${cleanDomain}/${cleanPortalIp}" >> "$DNSMASQ_CONF"
+fi
+grep -qE "(^|[[:space:]])${escapedDomainRegex}([[:space:]]|$)" /etc/hosts 2>/dev/null || echo "${cleanPortalIp} ${cleanDomain}" >> /etc/hosts
+sed -i -E "s/.*[[:space:]]${escapedDomainRegex}([[:space:]]|$)/${cleanPortalIp} ${cleanDomain}/" /etc/hosts 2>/dev/null || true
+if [ -f /etc/openpiso/gateway.conf ]; then
+  sed -i -E "s|^PORTAL_DOMAIN=.*|PORTAL_DOMAIN=${cleanDomain}|" /etc/openpiso/gateway.conf 2>/dev/null || true
+fi
+systemctl restart dnsmasq 2>/dev/null || service dnsmasq restart 2>/dev/null || true
+echo "DNS_OK"
+      `.trim();
+      const res = await this.executeCommand(localCmd);
+      if (res.code === 0 && (res.stdout.includes('DNS_OK') || !res.stderr)) {
+        return { success: true };
+      }
+      return { success: res.code === 0, error: res.stderr || undefined };
+    }
 
     const command = `
 uci -q delete dhcp.piso_domain
@@ -2073,9 +2349,15 @@ echo "DNS_OK"
    * (iw station dump / iwinfo assoclist), explicitly excluding 24-hour DHCP leases & ARP cache
    * so Auto-Pause accurately detects when a device disconnects from Wi-Fi.
    */
-  public async getAssociatedWifiMacs(): Promise<{ ok: boolean; macs: string[] }> {
+  public async getAssociatedWifiMacs(): Promise<{ ok: boolean; macs: string[]; stationScanSupported?: boolean }> {
     if (this.config.mode === 'simulation') {
-      return { ok: true, macs: ['02:00:00:00:00:01', '02:00:00:00:00:02'] };
+      return { ok: true, macs: ['02:00:00:00:00:01', '02:00:00:00:00:02'], stationScanSupported: true };
+    }
+
+    if (this.config.mode === 'local' || this.config.mode === 'local_linux') {
+      // External AP handles wireless associations; skip Wi-Fi station-loss auto-pause
+      // while keeping scanOk=true so expired sessions are still cleaned up every 15s.
+      return { ok: true, macs: [], stationScanSupported: false };
     }
 
     const command = `

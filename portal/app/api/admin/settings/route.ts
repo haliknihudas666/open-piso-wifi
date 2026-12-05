@@ -12,6 +12,13 @@ import {
   maskSecret,
   isBlankOrMaskedSecret,
 } from "@/lib/admin-auth";
+import { normalizeBoardProfile } from "@/lib/board-pinouts";
+
+function parsePinNumber(raw: unknown, fallback: number): number {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 512 ? n : fallback;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -63,21 +70,23 @@ export async function GET(request: NextRequest) {
       promo_end_hour: settingsMap.promo_end_hour || "6",
       promo_rates_config: settingsMap.promo_rates_config || "",
       // OpenWrt Router & Paywall Network Settings
-      portal_domain: settingsMap.portal_domain || "wifi.local",
-      router_ip: settingsMap.router_ip || "192.168.1.1",
-      portal_ip: settingsMap.portal_ip || "192.168.1.240",
+      portal_domain: settingsMap.portal_domain || process.env.PORTAL_DOMAIN || "wifi.local",
+      router_ip: settingsMap.router_ip || process.env.ROUTER_IP || "192.168.1.1",
+      portal_ip: settingsMap.portal_ip || process.env.PORTAL_IP || "192.168.1.240",
       router_ssh_port: settingsMap.router_ssh_port || "22",
       router_ssh_user: settingsMap.router_ssh_user || "root",
       router_ssh_key_path:
         settingsMap.router_ssh_key_path || "/root/.ssh/id_rsa",
-      router_mode: settingsMap.router_mode || "fw4_nftables",
-      // Canonical BCM GPIO Hardware Pin Settings
-      coin_gpio_pin: settingsMap.coin_gpio_pin || "4",
-      inhibit_gpio_pin: settingsMap.inhibit_gpio_pin || "17",
-      button_gpio_pin: settingsMap.button_gpio_pin || "27",
+      router_mode: settingsMap.router_mode || process.env.ROUTER_MODE || "fw4_nftables",
+      lan_iface: settingsMap.lan_iface || process.env.LAN_IFACE || "eth1",
+      wan_iface: settingsMap.wan_iface || process.env.WAN_IFACE || "eth0",
+      // Canonical GPIO Hardware Pin Settings
+      coin_gpio_pin: settingsMap.coin_gpio_pin ?? process.env.COIN_GPIO_PIN ?? "4",
+      inhibit_gpio_pin: settingsMap.inhibit_gpio_pin ?? process.env.INHIBIT_GPIO_PIN ?? "17",
+      button_gpio_pin: settingsMap.button_gpio_pin ?? process.env.BUTTON_GPIO_PIN ?? "27",
       inhibit_mode: settingsMap.inhibit_mode || "high",
-      gpio_backend: settingsMap.gpio_backend || "auto",
-      board_profile: settingsMap.board_profile || "rpi",
+      gpio_backend: settingsMap.gpio_backend || process.env.GPIO_BACKEND || "auto",
+      board_profile: normalizeBoardProfile(settingsMap.board_profile || process.env.BOARD_PROFILE || "rpi"),
       pulse_multiplier: settingsMap.pulse_multiplier || "1",
       serial_port: settingsMap.serial_port || "",
       coin_slot_timeout_seconds: settingsMap.coin_slot_timeout_seconds || "60",
@@ -150,6 +159,8 @@ export async function POST(request: NextRequest) {
       "router_ssh_user",
       "router_ssh_key_path",
       "router_mode",
+      "lan_iface",
+      "wan_iface",
       // Canonical BCM GPIO Hardware Pin Settings
       "coin_gpio_pin",
       "inhibit_gpio_pin",
@@ -271,7 +282,9 @@ export async function POST(request: NextRequest) {
       body.router_ssh_port !== undefined ||
       body.router_ssh_user !== undefined ||
       body.router_ssh_key_path !== undefined ||
-      body.router_mode !== undefined
+      body.router_mode !== undefined ||
+      body.lan_iface !== undefined ||
+      body.wan_iface !== undefined
     ) {
       try {
         await fetch(`${DAEMON_URL}/api/router/config`, {
@@ -285,6 +298,8 @@ export async function POST(request: NextRequest) {
             username: body.router_ssh_user,
             privateKeyPath: body.router_ssh_key_path,
             mode: body.router_mode,
+            lanInterface: body.lan_iface,
+            wanInterface: body.wan_iface,
           }),
           signal: AbortSignal.timeout(1500),
         });
@@ -321,14 +336,14 @@ export async function POST(request: NextRequest) {
         });
         const gMap = new Map(gpioRows.map((r) => [r.key, r.value]));
 
-        const coinBcm = parseInt(String(body.coin_gpio_pin ?? gMap.get("coin_gpio_pin") ?? "4"), 10) || 4;
-        const inhibitBcm = parseInt(String(body.inhibit_gpio_pin ?? gMap.get("inhibit_gpio_pin") ?? "17"), 10) || 17;
-        const buttonBcm = parseInt(String(body.button_gpio_pin ?? gMap.get("button_gpio_pin") ?? "27"), 10) || 27;
+        const coinBcm = parsePinNumber(body.coin_gpio_pin ?? gMap.get("coin_gpio_pin"), 4);
+        const inhibitBcm = parsePinNumber(body.inhibit_gpio_pin ?? gMap.get("inhibit_gpio_pin"), 17);
+        const buttonBcm = parsePinNumber(body.button_gpio_pin ?? gMap.get("button_gpio_pin"), 27);
         const inhibitMode = String(body.inhibit_mode ?? gMap.get("inhibit_mode") ?? "high");
         // Fixed inverted inhibit bug: 'high' (IDLE HIGH / ACTIVE LOW) => inhibitActiveHigh = true; 'low' => false
         const inhibitActiveHigh = inhibitMode !== "low";
         const gpioBackend = String(body.gpio_backend ?? gMap.get("gpio_backend") ?? "auto");
-        const boardProfile = String(body.board_profile ?? gMap.get("board_profile") ?? "rpi");
+        const boardProfile = normalizeBoardProfile(String(body.board_profile ?? gMap.get("board_profile") ?? "rpi"));
         const pulseMultiplier = Math.max(
           1,
           parseInt(String(body.pulse_multiplier ?? gMap.get("pulse_multiplier") ?? "1"), 10) || 1

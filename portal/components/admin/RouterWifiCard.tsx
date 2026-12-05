@@ -35,6 +35,8 @@ interface RouterWifiCardProps {
     router_ssh_user?: string;
     router_ssh_key_path?: string;
     router_mode?: string;
+    lan_iface?: string;
+    wan_iface?: string;
     speed_limit?: string;
     custom_down_mbps?: string;
     custom_up_mbps?: string;
@@ -44,7 +46,7 @@ interface RouterWifiCardProps {
 
 export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCardProps) {
   // -------------------------------------------------------------
-  // 1. OPENWRT GATEWAY CONTROLLER STATE
+  // 1. GATEWAY CONTROLLER STATE (OPENWRT OR USB-TO-LAN)
   // -------------------------------------------------------------
   const [gatewayData, setGatewayData] = useState({
     router_ip: initialSettings?.router_ip || '192.168.1.1',
@@ -53,11 +55,15 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
     router_ssh_port: initialSettings?.router_ssh_port || '22',
     router_ssh_user: initialSettings?.router_ssh_user || 'root',
     router_ssh_key_path: initialSettings?.router_ssh_key_path || '/root/.ssh/id_rsa',
+    lan_iface: initialSettings?.lan_iface || 'eth1',
+    wan_iface: initialSettings?.wan_iface || 'eth0',
     router_mode:
       initialSettings?.router_mode === 'iptables'
         ? 'fw3_iptables'
         : initialSettings?.router_mode || 'fw4_nftables',
   });
+
+  const isLocalGateway = gatewayData.router_mode === 'local_linux' || gatewayData.router_mode === 'local';
 
   const [isTestingRouter, setIsTestingRouter] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string; latencyMs?: number } | null>(null);
@@ -90,6 +96,8 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
         router_ssh_port: initialSettings.router_ssh_port ?? prev.router_ssh_port,
         router_ssh_user: initialSettings.router_ssh_user ?? prev.router_ssh_user,
         router_ssh_key_path: initialSettings.router_ssh_key_path ?? prev.router_ssh_key_path,
+        lan_iface: initialSettings.lan_iface ?? prev.lan_iface,
+        wan_iface: initialSettings.wan_iface ?? prev.wan_iface,
         router_mode:
           initialSettings.router_mode === 'iptables'
             ? 'fw3_iptables'
@@ -117,6 +125,8 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
           port: parseInt(gatewayData.router_ssh_port, 10) || 22,
           username: gatewayData.router_ssh_user || 'root',
           privateKeyPath: gatewayData.router_ssh_key_path || '/root/.ssh/id_rsa',
+          lanInterface: gatewayData.lan_iface || 'eth1',
+          wanInterface: gatewayData.wan_iface || 'eth0',
           mode: gatewayData.router_mode || 'fw4_nftables',
         }),
       });
@@ -165,6 +175,8 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
           router_ssh_port: gatewayData.router_ssh_port,
           router_ssh_user: gatewayData.router_ssh_user,
           router_ssh_key_path: gatewayData.router_ssh_key_path,
+          lan_iface: gatewayData.lan_iface,
+          wan_iface: gatewayData.wan_iface,
           router_mode: gatewayData.router_mode,
         }),
       });
@@ -172,7 +184,12 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save gateway settings');
 
-      setGatewayMsg({ type: 'success', text: 'OpenWrt gateway & controller settings saved successfully!' });
+      setGatewayMsg({
+        type: 'success',
+        text: isLocalGateway
+          ? 'Universal USB-to-LAN gateway settings saved successfully!'
+          : 'OpenWrt gateway & controller settings saved successfully!',
+      });
       if (onSaveSuccess) onSaveSuccess();
     } catch (err: any) {
       setGatewayMsg({ type: 'error', text: err.message || 'Error saving gateway configuration' });
@@ -364,9 +381,15 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
               <Router className="w-5 h-5 stroke-[2.5]" />
             </div>
             <div>
-              <CardTitle>OpenWrt Gateway Controller (Tested on Ruijie RG-EW1200G Pro)</CardTitle>
+              <CardTitle>
+                {isLocalGateway
+                  ? 'Universal USB-to-LAN Gateway Controller'
+                  : 'OpenWrt Gateway Controller (Tested on Ruijie RG-EW1200G Pro)'}
+              </CardTitle>
               <p className="text-xs text-neutral-600 dark:text-[#b7c6c2]">
-                OpenWrt gateway IP, domain redirect, SSH authentication, and firewall engine (compatible with any OpenWrt router)
+                {isLocalGateway
+                  ? 'Local Linux nftables NAT, dnsmasq DHCP, and USB-to-LAN interface controller for any external Access Point'
+                  : 'OpenWrt gateway IP, domain redirect, SSH authentication, and firewall engine (compatible with any OpenWrt router)'}
               </p>
             </div>
           </div>
@@ -466,57 +489,103 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
-            <div>
-              <label className="block text-xs font-black text-black dark:text-white mb-1">
-                SSH Port
-              </label>
-              <Input
-                type="text"
-                value={gatewayData.router_ssh_port}
-                onChange={(e) => setGatewayData({ ...gatewayData, router_ssh_port: e.target.value })}
-                required
-              />
-            </div>
+            {isLocalGateway ? (
+              <>
+                <div>
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    WAN Interface (ISP)
+                  </label>
+                  <Input
+                    type="text"
+                    value={gatewayData.wan_iface}
+                    onChange={(e) => setGatewayData({ ...gatewayData, wan_iface: e.target.value })}
+                    placeholder="eth0"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    LAN Interface (USB-to-LAN)
+                  </label>
+                  <Input
+                    type="text"
+                    value={gatewayData.lan_iface}
+                    onChange={(e) => setGatewayData({ ...gatewayData, lan_iface: e.target.value })}
+                    placeholder="eth1"
+                    required
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    Firewall Mode
+                  </label>
+                  <select
+                    value={gatewayData.router_mode}
+                    onChange={(e) => setGatewayData({ ...gatewayData, router_mode: e.target.value })}
+                    className="w-full bg-white dark:bg-[#1c241f] border-2 border-black rounded-xl px-3 py-2.5 text-xs text-black dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-neo-sm"
+                  >
+                    <option value="local_linux">Universal USB-to-LAN Gateway (local nftables)</option>
+                    <option value="fw4_nftables">fw4 (nftables — OpenWrt 22+)</option>
+                    <option value="fw3_iptables">fw3 (iptables — Legacy)</option>
+                    <option value="opennds">OpenNDS</option>
+                  </select>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    SSH Port
+                  </label>
+                  <Input
+                    type="text"
+                    value={gatewayData.router_ssh_port}
+                    onChange={(e) => setGatewayData({ ...gatewayData, router_ssh_port: e.target.value })}
+                    required
+                  />
+                </div>
 
-            <div>
-              <label className="block text-xs font-black text-black dark:text-white mb-1">
-                SSH Username
-              </label>
-              <Input
-                type="text"
-                value={gatewayData.router_ssh_user}
-                onChange={(e) => setGatewayData({ ...gatewayData, router_ssh_user: e.target.value })}
-                required
-              />
-            </div>
+                <div>
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    SSH Username
+                  </label>
+                  <Input
+                    type="text"
+                    value={gatewayData.router_ssh_user}
+                    onChange={(e) => setGatewayData({ ...gatewayData, router_ssh_user: e.target.value })}
+                    required
+                  />
+                </div>
 
-            <div>
-              <label className="block text-xs font-black text-black dark:text-white mb-1">
-                SSH Key Path
-              </label>
-              <Input
-                type="text"
-                value={gatewayData.router_ssh_key_path}
-                onChange={(e) => setGatewayData({ ...gatewayData, router_ssh_key_path: e.target.value })}
-                required
-              />
-            </div>
+                <div>
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    SSH Key Path
+                  </label>
+                  <Input
+                    type="text"
+                    value={gatewayData.router_ssh_key_path}
+                    onChange={(e) => setGatewayData({ ...gatewayData, router_ssh_key_path: e.target.value })}
+                    required
+                  />
+                </div>
 
-            <div>
-              <label className="block text-xs font-black text-black dark:text-white mb-1">
-                Firewall Mode
-              </label>
-              <select
-                value={gatewayData.router_mode}
-                onChange={(e) => setGatewayData({ ...gatewayData, router_mode: e.target.value })}
-                className="w-full bg-white dark:bg-[#1c241f] border-2 border-black rounded-xl px-3 py-2.5 text-xs text-black dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-neo-sm"
-              >
-                <option value="fw4_nftables">fw4 (nftables — OpenWrt 22+)</option>
-                <option value="fw3_iptables">fw3 (iptables — Legacy)</option>
-                <option value="local_linux">Standalone Pi Gateway (local nftables)</option>
-                <option value="opennds">OpenNDS</option>
-              </select>
-            </div>
+                <div>
+                  <label className="block text-xs font-black text-black dark:text-white mb-1">
+                    Firewall Mode
+                  </label>
+                  <select
+                    value={gatewayData.router_mode}
+                    onChange={(e) => setGatewayData({ ...gatewayData, router_mode: e.target.value })}
+                    className="w-full bg-white dark:bg-[#1c241f] border-2 border-black rounded-xl px-3 py-2.5 text-xs text-black dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-neo-sm"
+                  >
+                    <option value="fw4_nftables">fw4 (nftables — OpenWrt 22+)</option>
+                    <option value="fw3_iptables">fw3 (iptables — Legacy)</option>
+                    <option value="local_linux">Universal USB-to-LAN Gateway (local nftables)</option>
+                    <option value="opennds">OpenNDS</option>
+                  </select>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex justify-end pt-1">
@@ -666,9 +735,13 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
               <Radio className="w-5 h-5" />
             </div>
             <div>
-              <CardTitle>OpenWrt Wi-Fi Management</CardTitle>
+              <CardTitle>
+                {isLocalGateway ? 'Universal Access Point (USB-to-LAN Gateway)' : 'OpenWrt Wi-Fi Management'}
+              </CardTitle>
               <p className="text-xs text-neutral-600 dark:text-[#b7c6c2] font-semibold">
-                Live wireless status, broadcasted SSIDs, and radio channels
+                {isLocalGateway
+                  ? 'Live LAN client leases, authorized devices, and external AP traffic overview'
+                  : 'Live wireless status, broadcasted SSIDs, and radio channels'}
               </p>
             </div>
           </div>
@@ -853,6 +926,19 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
           )}
         </div>
 
+        {isLocalGateway ? (
+          <div className="p-3.5 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] shadow-neo-sm text-xs space-y-1.5">
+            <div className="font-black text-black dark:text-white flex items-center gap-1.5">
+              <Radio className="w-4 h-4 text-sky-500" />
+              <span>External Access Point Mode Active</span>
+            </div>
+            <p className="text-neutral-600 dark:text-[#b7c6c2] font-semibold">
+              In USB-to-LAN Gateway mode, your external Wi-Fi Access Point (connected to{' '}
+              <span className="font-mono font-bold text-black dark:text-[#ffe17c]">{gatewayData.lan_iface}</span>)
+              broadcasts the Wi-Fi SSID and handles wireless radios. Configure your Wi-Fi name and channel directly on the AP (Bridge / AP Mode, DHCP OFF), while this SBC handles DHCP, DNS, Captive Portal, and Bandwidth QoS.
+            </p>
+          </div>
+        ) : (
         <form onSubmit={handleSaveWifi} className="space-y-4">
           {/* Unified Dual-Band SSID Switch Card */}
           <div className="p-3.5 rounded-xl bg-[#f8f6ee] dark:bg-[#111713] border-2 border-black dark:border-[#4a6052] shadow-neo-sm flex flex-wrap items-center justify-between gap-3">
@@ -1176,6 +1262,7 @@ export function RouterWifiCard({ initialSettings, onSaveSuccess }: RouterWifiCar
             </Button>
           </div>
         </form>
+        )}
       </Card>
     </div>
   );
