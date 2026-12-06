@@ -1,79 +1,89 @@
 # ⚡ OpenPisoWifi - Hardware Daemon & Router Controller
 
-A lightweight, high-performance background daemon for **OpenPisoWifi** running on **Node.js (tsx) / Bun**. It directly interfaces with physical multi-coin acceptor slots (CL168, Allan 1239A, HX-616) via **Raspberry Pi GPIO** with active **Inhibit gating** and manages client internet access, Wi-Fi radios, QoS speed limits, and firewall security on a remote **Ruijie RG-EW1200G Pro OpenWrt Router** over SSH.
+A lightweight background daemon for **OpenPisoWifi** running on **Node.js 20 LTS / tsx / Bun**. It interfaces with multi-coin acceptor slots (**Weiyu WY-616**, **CL168**, **Allan 1239A**, **HX-616**) via **multi-board SBC GPIO** (`gpiozero`/`lgpio` on Raspberry Pi and `python3-libgpiod` v2/v1 on **Orange Pi One**, **Orange Pi Zero 3**, and Armbian SBCs) or **ESP32 satellites**, and manages client authorization, QoS, and firewall rules in either **OpenWrt SSH mode (`fw4_nftables`)** or **USB-to-LAN Local Linux Gateway mode (`local_linux`)**.
 
 ---
 
 ## 🛠 Features
 
-- **🪙 Multi-Coin Pulse Train Aggregation**: Detects falling-edge GPIO pulses for multi-denomination coins (₱1, ₱5, ₱10, ₱20) using a 300ms software collection window. 1 pulse = ₱1, 5 pulses = ₱5, 10 pulses = ₱10, 20 pulses = ₱20.
-- **🔒 Active Inhibit Pin Gating**: Starts with the coin slot **physically blocked** (Inhibit pin `HIGH`) on boot to prevent unauthorized coin insertion before the customer requests access. Pulls `LOW` when the customer clicks **"Insert Coin"** on the captive portal, and automatically re-blocks on timeout (default 90s) or balance clear.
-- **🛠️ Dynamic GPIO Pinout & Hot-Reload**: Allows changing both COIN and INHIBIT BCM pins at runtime via `/api/gpio/config` or directly from the Admin Web Portal without stopping or restarting the daemon.
-- **🩺 Live Hardware Telemetry & Pulse Logging**: Records a rolling window of hardware events (pulses, coin drop detections, inhibit state changes) accessible via `/api/hardware/debug` for real-time monitoring and verification.
-- **🛡 Remote OpenWrt `nftables` Firewall Control**: Automatically adds authorized client MAC addresses into the dedicated `piso_portal` table (`piso_auth` timeout set) on OpenWrt via SSH, revoking access immediately when a session expires.
-- **📡 Dual-Band Wi-Fi Management**: Reads and updates 2.4GHz & 5GHz SSIDs, channels, and security settings on OpenWrt via UCI commands.
-- **🔍 Real-Time ARP & DHCP Cache Resolution**: Resolves client MAC addresses by querying `/proc/net/arp` and OpenWrt's `/tmp/dhcp.leases`.
-- **🚫 Device Access Control (Whitelist & Blacklist)**: Manages permanent VIP whitelist bypass (`piso_whitelist`) and abusive device blacklisting (`piso_blacklist`).
-- **⚡ Bandwidth Speed Limiter (QoS)**: Applies global or per-network download/upload bandwidth throttles via OpenWrt's `tc-tiny` (Traffic Control Token Bucket Filter).
-- **🔄 Session Synchronization & Maintenance**: Bulk-syncs active sessions after reboots, flushes auth tables, and triggers remote router reboots.
-- **🧪 Cross-Platform Simulation Mode**: Automatically detects non-Linux environments (Windows/macOS) and switches to simulation mode without crashing, enabling rapid UI and API development without physical hardware.
+- **🪙 Multi-Coin Pulse Train Aggregation**: Detects falling-edge GPIO pulses for multi-denomination coins (₱1, ₱5, ₱10, ₱20) with `12ms–400ms` ESD/stuck-LOW tamper filtering and active Inhibit gating.
+- **🔒 Active Inhibit Pin Gating**: Boots with the coin slot **physically blocked** (Inhibit pin `HIGH`) and pulls `LOW` only when the customer clicks **"Insert Coin"** (default 90s countdown).
+- **🧩 Multi-Board Profiles & Hot-Reload (`services/board-profiles.ts`)**: Auto-detects `/proc/device-tree/model` (`rpi`, `orangepi_one`, `orangepi_zero3`, `generic_sbc`, `x86_serial`), maps logical pins to physical header pins, and picks the main Allwinner `pio` `gpiochip` controller automatically in `scripts/gpio-bridge.py`. Allows hot-reloading pins at runtime via `/api/gpio/config` or Admin Settings.
+- **🔀 Dual-Mode `RouterController` (`fw4_nftables` & `local_linux`)**:
+  - **OpenWrt Mode (`fw4_nftables`)**: Controls `table inet piso_portal`, UCI Wi-Fi, and CAKE/`tc` QoS on OpenWrt over SSH.
+  - **USB-to-LAN Mode (`local_linux`)**: Manages local Linux `nftables` `inet piso_portal` sets (`piso_auth`, `piso_whitelist`, `piso_blacklist`), `/var/lib/misc/dnsmasq.leases`, `/etc/openpiso/` boot persistence, and `LAN_IFACE`/`WAN_IFACE` directly without SSH.
+- **🧪 Cross-Platform Simulation Mode**: Automatically switches to simulation mode on non-Linux hosts (Windows/macOS) or when `GPIO_BACKEND` is disabled.
 
 ---
 
-## 🔌 Hardware Wiring Diagram (Raspberry Pi GPIO)
+## 🔌 Hardware Wiring Diagram (Physical Pins 7 / 11 / 13)
 
-Multi-coin acceptors (e.g., **CL168**, **Allan 1239A**, **HX-616**) require a **12V DC** power supply. The Raspberry Pi controls the slot using an **Inhibit Output** pin and receives pulses via a **Coin Signal Input** pin.
+Multi-coin acceptors (**Weiyu WY-616**, **CL168**, **Allan 1239A**, **HX-616**) run on **12V DC**. Place a **10kΩ series resistor** inline on the Coin signal wire (plus a 4.7kΩ divider to GND if your acceptor outputs 5V–12V on signal) and tie 12V PSU GND to SBC GND.
 
 ```
   +-------------------------------------+
-  |     🪙 Multi-Coin Acceptor (CL168)  |
-  |  • 12V DC Power (+)                 | <--- 12V 2A Power Supply (+)
-  |  • Ground / DC Power (-)            | <--- 12V Supply GND & RPi GND (Pin 6/9/14/20)
-  |  • Inhibit / Block Line             | <--- Raspberry Pi Physical Pin 5 (BCM 3)
+  | 🪙 Coin Acceptor (Weiyu WY-616 / Allan / CL168)
+  |  • 12V DC Power (+)                 | <--- 12V 2A+ Power Supply (+)
+  |  • Ground / DC Power (-)            | <--- 12V Supply GND & SBC GND (Pin 6/9/14/20)
+  |  • Inhibit / Block Line             | <--- Physical Pin 11 (RPi BCM 17 / OPi One PA1)
   |  • Coin Signal Line                 |
   +------------------+------------------+
                      │
                      │   [ 10kΩ Resistor in series ]
-                     └───/\/\/\/\───────┬───────────────────> Raspberry Pi Physical Pin 3
-                                        │                     (BCM GPIO 2 / SDA1)
+                     └───/\/\/\/\───────┬───────────────────> Physical Pin 7
+                                        │                     (RPi BCM 4 / OPi One PA6)
                                  [ 4.7kΩ Resistor ]*
-                                        │  *(Optional divider if coin line outputs 12V)
+                                        │  *(Optional divider if coin line outputs 5V–12V)
   +-------------------------------------┴-------------------+
-  |  Raspberry Pi Ground (Physical Pin 6 / 9 / 14 / 20 / 39)|
+  |  SBC Ground (Physical Pin 6 / 9 / 14 / 20 / 39)         |
   +---------------------------------------------------------+
 ```
 
-### Pin Mapping Reference:
-| Function | Raspberry Pi Physical Pin | BCM Number (Software) | WiringPi Number | Description / Logic |
-| :--- | :--- | :--- | :--- | :--- |
-| **COIN Input** | **Pin 3** | **BCM 2** (SDA1) | GPIO 8 | Falling-edge pulse train (300ms window) |
-| **INHIBIT Output**| **Pin 5** | **BCM 3** (SCL1) | GPIO 9 | `HIGH` = Slot Blocked, `LOW` = Slot Accepts Coins |
-| **Ground (GND)** | **Pin 6 / 9 / 14 / 20 / 39**| GND | GND | Common ground reference with 12V PSU |
-
-> [!WARNING]
-> **Voltage Protection & Common Ground!**  
-> 1. Standard coin acceptors output a signal that must be conditioned before connecting to 3.3V Raspberry Pi inputs. Always install a **10kΩ resistor in series** on the Coin wire before reaching the GPIO pin (no optocoupler required).
-> 2. The 12V power supply negative terminal **must** be tied to the Raspberry Pi GND to form a unified ground reference.
+### Multi-Board Pin Mapping Reference:
+| Function | Physical Header Pin | Raspberry Pi (`rpi`) | Orange Pi One (`orangepi_one`, H3) | Orange Pi Zero 3 (`orangepi_zero3`, H618) | Description / Logic |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **COIN Input** | **Pin 7** | **BCM 4** | **`PA6` (GPIO 6)** | **`PC9` (GPIO 73)** | Edge pulse train (`PA*`/`PG*` required for IRQ on H3) |
+| **INHIBIT Output**| **Pin 11** | **BCM 17** | **`PA1` (GPIO 1)** | **`PC6` (GPIO 70)** | `HIGH` = Slot Blocked, `LOW` = Slot Accepts Coins |
+| **BUTTON Input** *(Optional)* | **Pin 13** | **BCM 27** | **`PA0` (GPIO 0)** | **`PC5` (GPIO 69)** | Physical "Insert Coin" button to GND |
+| **Ground (GND)** | **Pin 6 / 9 / 14 / 20 / 39**| GND | GND | GND | Common ground reference with 12V PSU |
 
 ---
 
 ## ⚙️ Environment Variables (`.env`)
 
-Create or update `.env` in `pisowifi-daemon`:
+Create or update `.env` in `daemon`:
 
 ```env
 PORT=4000
+PORTAL_PORT=3000
+PORTAL_DOMAIN="wifi.local"
+PORTAL_IP=10.0.0.1        # 10.0.0.1 in USB-to-LAN mode, or 192.168.1.240 in OpenWrt mode
+
+# Router Control Mode: "fw4_nftables" (OpenWrt SSH) OR "local_linux" (USB-to-LAN Gateway)
+ROUTER_MODE=local_linux
+LAN_IFACE=enx00e04c680b6c
+WAN_IFACE=end0
+
+# Used in OpenWrt SSH mode:
 ROUTER_IP=192.168.1.1
 ROUTER_SSH_PORT=22
 ROUTER_SSH_USER=root
 ROUTER_SSH_KEY_PATH=/root/.ssh/id_rsa
-ROUTER_MODE=fw4_nftables
 
-# Hardware GPIO Configuration (BCM Numbering)
-# Default: Coin = BCM 2 (Physical Pin 3), Inhibit = BCM 3 (Physical Pin 5)
-COIN_GPIO_PIN=2
-INHIBIT_GPIO_PIN=3
+# Multi-Board Hardware GPIO Configuration
+# rpi defaults:        COIN=4, INHIBIT=17, BUTTON=27, GPIO_BACKEND=auto
+# orangepi_one (H3):   COIN=6 (PA6), INHIBIT=1 (PA1), BUTTON=0 (PA0), GPIO_BACKEND=gpiod
+# orangepi_zero3:      COIN=73 (PC9), INHIBIT=70 (PC6), BUTTON=69 (PC5), GPIO_BACKEND=gpiod
+BOARD_PROFILE=orangepi_one
+GPIO_BACKEND=gpiod
+COIN_GPIO_PIN=6
+INHIBIT_GPIO_PIN=1
+BUTTON_GPIO_PIN=0
 INHIBIT_ACTIVE_HIGH=true
+
+DAEMON_API_SECRET=replace-with-64-hex-secret
+SATELLITE_SECRET=replace-with-64-hex-secret
+SHIELD_SECRET=replace-with-64-hex-secret
 ```
 
 ---

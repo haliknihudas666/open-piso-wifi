@@ -210,8 +210,8 @@ export default function BuildGuidePage() {
                   }`}
                 >
                   <span className="text-base">🔌</span>
-                  <span>Build 2: Standalone Pi</span>
-                  <span className="text-[10px] font-normal opacity-80">Universal Gateway (Any AP)</span>
+                  <span>Build 2: USB-to-LAN Gateway</span>
+                  <span className="text-[10px] font-normal opacity-80">Orange Pi One / RPi + Any AP</span>
                 </button>
                 <button
                   onClick={() => setActiveBuild(3)}
@@ -232,12 +232,12 @@ export default function BuildGuidePage() {
                 <span>
                   {activeBuild === 1 && (
                     <>
-                      <strong>Currently Viewing: Build 1 (Industrial Standard).</strong> OpenWrt router offloads Gigabit NAT routing and captive firewalling. Raspberry Pi handles portal UI, tokens, and billing with 0% CPU strain.
+                      <strong>Currently Viewing: Build 1 (OpenWrt Router).</strong> OpenWrt offloads Gigabit NAT routing and captive firewalling. Raspberry Pi / Linux SBC handles portal UI, tokens, and coinslot control with 0% CPU strain.
                     </>
                   )}
                   {activeBuild === 2 && (
                     <>
-                      <strong>Currently Viewing: Build 2 (Universal Plug &amp; Play).</strong> The Raspberry Pi acts as the full NAT router &amp; DHCP server. You can plug in ANY store-bought Wi-Fi router (TP-Link, Tenda, Mercusys) in AP mode without flashing OpenWrt.
+                      <strong>Currently Viewing: Build 2 (USB-to-LAN Universal Gateway).</strong> Your <strong>Orange Pi One</strong> (Allwinner H3), <strong>Raspberry Pi</strong>, or Linux SBC runs <code>nftables</code> NAT + <code>dnsmasq</code> DHCP directly over a USB-to-LAN adapter. Plug in ANY store-bought Wi-Fi router in AP / Bridge Mode (DHCP OFF) — zero OpenWrt flashing needed.
                     </>
                   )}
                   {activeBuild === 3 && (
@@ -274,6 +274,22 @@ export default function BuildGuidePage() {
             </div>
             <span className="px-3 py-1 bg-emerald-400 text-black font-black text-xs neo-border rounded-lg neo-shadow-xs self-start sm:self-auto">
               ✓ 100% Solderless Capable
+            </span>
+          </div>
+
+          {/* Controller SBC & USB-to-LAN Note */}
+          <div className="p-4 sm:p-5 bg-white neo-border-3 rounded-2xl neo-shadow flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-mono font-black uppercase text-emerald-700">
+                🖥️ Controller SBC + USB-to-LAN (Verified Hardware)
+              </div>
+              <p className="text-xs sm:text-sm font-bold text-neutral-800 leading-relaxed">
+                <strong>Build 1 (OpenWrt):</strong> Raspberry Pi 3B+ / 4B / 5 or Linux SBC + OpenWrt router.{' '}
+                <strong>Build 2 (USB-to-LAN):</strong> <strong>Orange Pi One</strong> (Armbian Debian 12/13), <strong>Orange Pi Zero 3</strong>, or Raspberry Pi + any standard USB-to-LAN Ethernet adapter (connected to your AP&apos;s LAN port).
+              </p>
+            </div>
+            <span className="px-3 py-1.5 bg-[#ffe17c] neo-border rounded-xl font-mono text-[11px] font-black shrink-0 self-start md:self-center">
+              RPi + Orange Pi One Ready
             </span>
           </div>
 
@@ -400,7 +416,7 @@ export default function BuildGuidePage() {
                 <div>
                   <h3 className="text-xl font-black">Universal Multi-Coinslot</h3>
                   <p className="text-xs font-bold text-neutral-600 mt-1 leading-relaxed">
-                    Recognizes ₱1, ₱5, ₱10, and ₱20 coins (old &amp; new BSP series). Includes optical anti-stringing sensors and hardware drop inhibit lock line.
+                    Recognizes ₱1, ₱5, ₱10, and ₱20 coins (tested on <strong>Weiyu WY-616</strong> &amp; Allan). Includes optical anti-stringing sensors and hardware drop inhibit lock line.
                   </p>
                 </div>
                 <div className="p-2.5 bg-neutral-100 rounded-xl font-mono text-[11px] text-neutral-800 space-y-0.5">
@@ -597,7 +613,9 @@ export default function BuildGuidePage() {
               <div className="text-xs font-mono text-neutral-400">
                 Target for {activeBuild === 1 ? 'Build 1' : activeBuild === 2 ? 'Build 2' : 'Build 3'}:{' '}
                 <span className="text-emerald-400 font-bold">
-                  {activeBuild === 3 ? 'ESP32 DevKit (GPIO 4 / GPIO 5)' : 'Raspberry Pi 40-Pin Header (Pins 3 & 5)'}
+                  {activeBuild === 3
+                    ? 'ESP32 DevKit (GPIO 4 / GPIO 5)'
+                    : 'Pin 7 = Coin (RPi BCM 4 / OPi One PA6) • Pin 11 = Inhibit (RPi BCM 17 / OPi One PA1)'}
                 </span>
               </div>
             </div>
@@ -619,8 +637,8 @@ export default function BuildGuidePage() {
         │                               │                    │        │       │        │
         ▼ (+12V)                        ▼ (+12V)             ▼ (GND)  │       ▼ (GND)  │
 ┌───────────────┐              ┌─────────────────┐ ┌───────────────┐  │  ┌──────────┐  │
-│ RUIJIE ROUTER │              │ ALLAN / WEIYU   │ │ BUCK 12V->5V  │  │  │ COMMON   │  │
-│ 12V DC JACK   │              │ COINSLOT        │ │ DC CONVERTER  │  │  │ GROUND   │  │
+│ RUIJIE OR AP  │              │ WEIYU WY-616 /  │ │ BUCK 12V->5V  │  │  │ COMMON   │  │
+│ 12V DC JACK   │              │ ALLAN COINSLOT  │ │ DC CONVERTER  │  │  │ GROUND   │  │
 │ (+) Center Pin│              │ Red Wire (+12V) │ │ IN+   /   IN- │◄─┘  │ BUS      │  │
 │ (-) Outer Ring│◄─────────────┤ Black Wire (GND)│ └───────┬───────┘     └────┬─────┘  │
 └───────────────┘              │                 │         │ (5V Power)       │        │
@@ -628,7 +646,7 @@ export default function BuildGuidePage() {
                                │ Gray (INHIBIT)┼┐│         ▼                  │        │
                                └───────────────┘││   ┌───────────┐            │        │
                                                 ││   │ 5V DC OUT │            │        │
-                                                ││   │ USB-C/PIN2│            │        │
+                                                ││   │ USB / PIN2│            │        │
                                ┌────────────────┼┘   └─────┬─────┘            │        │
                                │                │          │                  │        │
                                │ ┌──────────────▼───┐      │                  │        │
@@ -638,12 +656,13 @@ export default function BuildGuidePage() {
                                │                │          │                  │        │
                                ▼ (Direct)       ▼ (Pulse)  ▼ (5V Power)       ▼ (GND)  │
 ┌──────────────────────────────────────────────────────────────────────────────────────┴─┐
-│  🍓 RASPBERRY PI 3B+/4B/5  OR  🎛️ ESP32 DEVKIT CONTROLLER                               │
+│  🍊 ORANGE PI ONE (H3)  /  🍓 RASPBERRY PI  /  🎛️ ESP32 DEVKIT                         │
 │                                                                                        │
-│   • Power IN: 5V (Direct from Buck Converter OUT+)  +  GND (Pin 6 Common Ground)       │
-│   • GPIO 2 (Physical Pin 3)  OR  ESP32 GPIO 4   ◄── VIA 10kΩ RESISTOR (Coin Pulse)     │
-│   • GPIO 3 (Physical Pin 5)  OR  ESP32 GPIO 5   ◄── DIRECT WIRE (Inhibit / Coin Lock)  │
-│   • Gigabit eth0 (Static 192.168.1.240) ───────────► Ruijie Router LAN 1 Port         │
+│   • Power IN: 5V (from Buck Converter OUT+)  +  GND (Pin 6 Common Ground)              │
+│   • Pin 7 (OPi PA6 / RPi BCM 4)   OR ESP32 GPIO 4 ◄── VIA 10kΩ RESISTOR (Coin Pulse)   │
+│   • Pin 11 (OPi PA1 / RPi BCM 17) OR ESP32 GPIO 5 ◄── DIRECT WIRE (Inhibit Gate)       │
+│   • Pin 13 (OPi PA0 / RPi BCM 27)                 ◄── OPTIONAL BUTTON TO GND           │
+│   • Build 1: eth0 -> OpenWrt LAN 1  |  Build 2: Built-in WAN -> USB-to-LAN -> Any AP   │
 └────────────────────────────────────────────────────────────────────────────────────────┘`}</code>
               </pre>
             </div>
@@ -656,9 +675,9 @@ export default function BuildGuidePage() {
                 </p>
               </div>
               <div className="p-3 bg-neutral-900 border border-neutral-800 rounded-xl space-y-1">
-                <span className="text-[#ffe17c] font-black">⚠️ Critical Rule #2: 10kΩ Resistor Protection</span>
+                <span className="text-[#ffe17c] font-black">⚠️ Critical Rule #2: 10kΩ Resistor &amp; H3 IRQ Pins</span>
                 <p className="text-neutral-400 text-[11px]">
-                  Always place a 10kΩ resistor inline between the coinslot White pulse wire and the Pi (Pin 3 / GPIO 2) or ESP32 (GPIO 4). It limits current to &lt;0.3mA and prevents damage to 3.3V logic gates without needing a bulky optocoupler module.
+                  Place a 10kΩ resistor inline on the White pulse wire before Pin 7 (RPi BCM 4 / Orange Pi One <code>PA6</code>) or ESP32 GPIO 4. On Orange Pi One (Allwinner H3), only <code>PA*</code> (GPIO 0–21) and <code>PG*</code> (GPIO 192–205) support edge interrupts for COIN input.
                 </p>
               </div>
             </div>
@@ -696,12 +715,12 @@ export default function BuildGuidePage() {
                     <tr>
                       <td className="py-2.5 font-bold text-blue-600">⚪ White</td>
                       <td>Coin Pulse Signal</td>
-                      <td>10kΩ Resistor inline → GPIO 2 (Pin 3) / ESP32 GPIO 4</td>
+                      <td>10kΩ Resistor inline → Pin 7 (RPi BCM 4 / OPi PA6) / ESP32 GPIO 4</td>
                     </tr>
                     <tr>
                       <td className="py-2.5 font-bold text-neutral-500">🔘 Gray</td>
                       <td>Drop Inhibit Gate</td>
-                      <td>Relay NC / Inhibit Lock Output</td>
+                      <td>Pin 11 (RPi BCM 17 / OPi PA1) / ESP32 GPIO 5</td>
                     </tr>
                   </tbody>
                 </table>
@@ -720,8 +739,8 @@ export default function BuildGuidePage() {
             {/* Microcontroller Pinout Table */}
             <div className="lg:col-span-7 bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-4">
               <div className="flex items-center justify-between border-b-2 border-black pb-3">
-                <h3 className="font-black text-lg">📌 Pinout Mapping Table</h3>
-                <span className="text-xs font-mono font-bold text-neutral-500">Pi &amp; ESP32</span>
+                <h3 className="font-black text-lg">📌 Multi-Board Pinout Table</h3>
+                <span className="text-xs font-mono font-bold text-neutral-500">RPi, OPi One &amp; ESP32</span>
               </div>
 
               <div className="overflow-x-auto">
@@ -729,50 +748,63 @@ export default function BuildGuidePage() {
                   <thead>
                     <tr className="border-b-2 border-black/10 text-neutral-500">
                       <th className="py-2">FUNCTION</th>
-                      <th className="py-2">RASPBERRY PI PIN</th>
-                      <th className="py-2">ESP32 PIN</th>
-                      <th className="py-2">SIGNAL NOTES</th>
+                      <th className="py-2">RASPBERRY PI</th>
+                      <th className="py-2">ORANGE PI ONE (H3)</th>
+                      <th className="py-2">ESP32</th>
+                      <th className="py-2">NOTES</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/5">
                     <tr className="bg-amber-50/50">
                       <td className="py-2.5 font-bold">5V Power IN</td>
-                      <td>Physical Pin 2 (5V)</td>
+                      <td>Pin 2 / 4 (5V)</td>
+                      <td>Pin 2 / 4 (5V)</td>
                       <td>VIN Pin (5V)</td>
-                      <td>Fed from Buck Converter (5.1V tuned)</td>
+                      <td>Buck Converter (5.1V)</td>
                     </tr>
                     <tr>
                       <td className="py-2.5 font-bold">Ground (GND)</td>
-                      <td>Physical Pin 6 (GND)</td>
+                      <td>Pin 6 / 9</td>
+                      <td>Pin 6 / 9</td>
                       <td>GND Pin</td>
-                      <td>Common return to PSU Ground bus</td>
+                      <td>Common PSU ground</td>
                     </tr>
                     <tr className="bg-emerald-50/50 font-bold">
-                      <td className="py-2.5 text-emerald-800">COIN PULSE (ISR)</td>
-                      <td>Physical Pin 3 (GPIO 2)</td>
-                      <td>GPIO 4 (D4)</td>
-                      <td>Microsecond pulse detection interrupt</td>
+                      <td className="py-2.5 text-emerald-800">COIN PULSE</td>
+                      <td>Pin 7 (BCM 4)</td>
+                      <td>Pin 7 (PA6 / GPIO 6)</td>
+                      <td>GPIO 4</td>
+                      <td>10kΩ resistor inline</td>
                     </tr>
                     <tr className="bg-blue-50/50 font-bold">
                       <td className="py-2.5 text-blue-800">INHIBIT GATE</td>
-                      <td>Physical Pin 5 (GPIO 3)</td>
-                      <td>GPIO 5 (D5)</td>
-                      <td>Software lock prevents coin drops when idle</td>
+                      <td>Pin 11 (BCM 17)</td>
+                      <td>Pin 11 (PA1 / GPIO 1)</td>
+                      <td>GPIO 5</td>
+                      <td>HIGH locks slot</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5">Ethernet WAN/LAN</td>
-                      <td>eth0 (192.168.1.240)</td>
-                      <td>Wi-Fi (Staff AP)</td>
-                      <td>Direct link to OpenWrt router LAN port</td>
+                      <td className="py-2.5 font-bold">BUTTON *(Opt.)*</td>
+                      <td>Pin 13 (BCM 27)</td>
+                      <td>Pin 13 (PA0 / GPIO 0)</td>
+                      <td>—</td>
+                      <td>Momentary to GND</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5">Network</td>
+                      <td>eth0</td>
+                      <td>end0 + USB-to-LAN</td>
+                      <td>Wi-Fi</td>
+                      <td>WAN &amp; AP LAN links</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
 
               <div className="p-3.5 bg-neutral-900 text-neutral-200 rounded-xl font-mono text-xs space-y-1">
-                <div className="text-[#ffe17c] font-black">💡 Software Pin Override:</div>
+                <div className="text-[#ffe17c] font-black">💡 Multi-Board Admin Selector:</div>
                 <p className="text-[11px] text-neutral-300">
-                  You can change the assigned pins at any time without recompiling by setting <code>COIN_GPIO_PIN=2</code> and <code>INHIBIT_GPIO_PIN=3</code> inside <code>/opt/open-piso-wifi/daemon/.env</code> or directly inside the Admin portal at <code>:3000/admin</code>.
+                  Switch boards (Raspberry Pi, Orange Pi One, Orange Pi Zero 3, Generic SBC, x86 Serial) and click visual header pins directly in <strong>Admin Settings</strong> (<code>/admin</code>), or set <code>BOARD_PROFILE</code>, <code>COIN_GPIO_PIN</code>, and <code>INHIBIT_GPIO_PIN</code> in <code>daemon/.env</code>.
                 </p>
               </div>
             </div>
@@ -840,7 +872,7 @@ export default function BuildGuidePage() {
                     </button>
                   </div>
                   <div className="text-[11px] text-neutral-500 font-mono">
-                    This automatically installs Node.js, Bun, SQLite, systemd service daemons, and builds the Next.js captive paywall.
+                    Choose <strong>Setup Type 1 (OpenWrt Router)</strong> and confirm your board profile. Installs Node.js 20 LTS, SQLite, <code>python3-libgpiod</code>, and systemd daemons from the pre-built release bundle.
                   </div>
                 </div>
 
@@ -876,10 +908,10 @@ export default function BuildGuidePage() {
                 <div className="bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-black text-[#ffe17c] font-mono text-xs font-black rounded">STEP 3</span>
-                    <h4 className="text-lg font-black">Wire 12V Coinslot to Pi GPIO</h4>
+                    <h4 className="text-lg font-black">Wire 12V Coinslot to SBC GPIO</h4>
                   </div>
                   <p className="text-xs text-neutral-700 leading-relaxed">
-                    Wire 12V and GND from your centralized power supply into the Allan or Weiyu coinslot. Connect the white pulse line through a <strong>10kΩ resistor</strong> into Pi <strong>Physical Pin 3 (GPIO 2)</strong>, and inhibit to <strong>Physical Pin 5 (GPIO 3)</strong>.
+                    Wire 12V and GND from your centralized power supply into the Weiyu WY-616 or Allan coinslot. Connect the white pulse line through a <strong>10kΩ resistor</strong> into <strong>Physical Pin 7 (BCM 4)</strong>, and inhibit to <strong>Physical Pin 11 (BCM 17)</strong>.
                   </p>
                 </div>
 
@@ -890,7 +922,7 @@ export default function BuildGuidePage() {
                     <h4 className="text-lg font-black">Verify Live Pulses &amp; Access Admin Console</h4>
                   </div>
                   <p className="text-xs text-neutral-700 leading-relaxed">
-                    Open your web browser and navigate to <code>http://192.168.1.240:3000/admin</code>. Default PIN is <strong>1234</strong>. Drop a ₱1 or ₱5 coin into the slot and observe the real-time pulse monitor increment. Connect your phone to the router Wi-Fi and verify the captive portal displays instantly.
+                    Open your web browser and navigate to <code>http://192.168.1.240/admin</code> (or <code>http://wifi.local/admin</code>). Default PIN is <strong>1234</strong>. Drop a ₱1 or ₱5 coin into the slot and check the live pulse monitor in Hardware &amp; Diagnostics.
                   </p>
                 </div>
 
@@ -905,8 +937,8 @@ export default function BuildGuidePage() {
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">🔌</span>
                   <div>
-                    <h3 className="font-black text-sm sm:text-base">Step-by-Step Guide for Build 2 (Universal Standalone Pi Gateway)</h3>
-                    <p className="text-xs text-neutral-700">Plug &amp; play: Raspberry Pi acts as router &amp; firewall; any standard store-bought AP works.</p>
+                    <h3 className="font-black text-sm sm:text-base">Step-by-Step Guide for Build 2 (USB-to-LAN Universal Gateway)</h3>
+                    <p className="text-xs text-neutral-700">Tested on Orange Pi One (Armbian Debian 13) &amp; Raspberry Pi: SBC acts as router + firewall; any store-bought AP works.</p>
                   </div>
                 </div>
                 <span className="px-2.5 py-1 bg-blue-600 text-white font-black text-xs rounded">ACTIVE</span>
@@ -917,30 +949,27 @@ export default function BuildGuidePage() {
                 <div className="bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-black text-[#ffe17c] font-mono text-xs font-black rounded">STEP 1</span>
-                    <h4 className="text-lg font-black">Install OpenPisoWiFi on Raspberry Pi 4 or 5</h4>
+                    <h4 className="text-lg font-black">Flash Modern Mainline OS (Orange Pi One or Raspberry Pi)</h4>
                   </div>
                   <p className="text-xs text-neutral-700 leading-relaxed">
-                    Run the automated installation script on a fresh install of Raspberry Pi OS:
+                    For <strong>Orange Pi One</strong>, flash <strong>Armbian Debian 12 (Bookworm)</strong> or <strong>Debian 13 (Trixie) CLI</strong> (Linux <code>6.x</code> kernel). Avoid legacy Ubuntu 16.04 / kernel <code>3.4</code> images, which lack <code>libgpiod</code>, <code>nftables</code>, and Node.js 20 support. For Raspberry Pi, flash <strong>Raspberry Pi OS Lite</strong>.
                   </p>
-                  <pre className="p-3 bg-neutral-900 text-amber-300 rounded-xl font-mono text-xs overflow-x-auto">
-                    <code>curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash</code>
-                  </pre>
                 </div>
 
                 <div className="bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-black text-[#ffe17c] font-mono text-xs font-black rounded">STEP 2</span>
-                    <h4 className="text-lg font-black">Enable Standalone Gateway Routing (Zero Flashing)</h4>
+                    <h4 className="text-lg font-black">Run Installer &amp; Select USB-to-LAN Gateway</h4>
                   </div>
                   <p className="text-xs text-neutral-700 leading-relaxed">
-                    Plug a USB3-to-Gigabit Ethernet adapter into your Pi (this becomes <code>eth1</code> for your client Wi-Fi router). Your built-in <code>eth0</code> connects to your ISP modem. Run:
+                    Plug your built-in RJ45 (<code>end0</code>/<code>eth0</code>) into your ISP modem and plug your USB-to-LAN adapter into the SBC. Run the installer, choose <strong>Setup Type 2 (USB-to-LAN Universal)</strong>, confirm your board (<code>orangepi_one</code> / <code>rpi</code>), and confirm both NICs:
                   </p>
                   <div className="relative">
                     <pre className="p-3 bg-neutral-900 text-amber-300 rounded-xl font-mono text-xs overflow-x-auto">
-                      <code>sudo bash scripts/setup-pi-gateway.sh --wan eth0 --lan eth1 --subnet 10.0.0.1/22</code>
+                      <code>curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash</code>
                     </pre>
                     <button
-                      onClick={() => copyToClipboard('sudo bash scripts/setup-pi-gateway.sh --wan eth0 --lan eth1 --subnet 10.0.0.1/22', 'b2-step2')}
+                      onClick={() => copyToClipboard('curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash', 'b2-step2')}
                       className="absolute right-2 top-2 p-1.5 bg-neutral-800 text-neutral-300 hover:text-white rounded-lg border border-neutral-700 btn-press"
                       title="Copy command"
                     >
@@ -948,29 +977,29 @@ export default function BuildGuidePage() {
                     </button>
                   </div>
                   <div className="text-[11px] text-neutral-600 font-mono space-y-1">
-                    <div>• <code>eth0</code> gets WAN internet from your ISP modem via DHCP.</div>
-                    <div>• <code>eth1</code> becomes static <code>10.0.0.1</code> and runs dnsmasq DHCP leasing 10.0.0.10 - 10.0.3.250.</div>
-                    <div>• Native Linux kernel <code>nftables</code> masquerading and captive portal redirection is enabled automatically.</div>
+                    <div>• Automatically runs <code>setup-pi-gateway.sh</code>, sets <code>10.0.0.1/22</code> + <code>dnsmasq</code> on USB-to-LAN, enables <code>nftables</code> NAT/redirect, and enables <code>pisowifi-gateway.service</code> on boot.</div>
+                    <div>• On 32-bit <code>armv7l</code> boards (Orange Pi One), installs <code>@prisma/adapter-better-sqlite3</code> + 512MB swap automatically.</div>
+                    <div>• Useful diagnostics: <code>sudo bash scripts/setup-pi-gateway.sh --status</code> or <code>--rollback</code>.</div>
                   </div>
                 </div>
 
                 <div className="bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-black text-[#ffe17c] font-mono text-xs font-black rounded">STEP 3</span>
-                    <h4 className="text-lg font-black">Connect Any Commercial Home Wi-Fi Router</h4>
+                    <h4 className="text-lg font-black">Connect Any Wi-Fi Router in AP / Bridge Mode</h4>
                   </div>
                   <p className="text-xs text-neutral-700 leading-relaxed">
-                    Take ANY off-the-shelf home Wi-Fi router (TP-Link, Tenda, Mercusys, D-Link, etc.). Log into its setup page and set its operating mode to <strong>Access Point (AP) / Bridge Mode</strong>. Turn off DHCP on the router so the Pi handles IP leasing. Plug an Ethernet cable from Pi <code>eth1</code> into the WAN/LAN port of the router.
+                    Configure your store-bought Wi-Fi router (TP-Link, Tenda, Mercusys, Ruijie) as an <strong>Access Point / Bridge</strong> and <strong>turn its DHCP server OFF</strong> so your SBC hands out <code>10.0.0.10 – 10.0.3.250</code> leases. Plug the USB-to-LAN cable into the AP&apos;s LAN port.
                   </p>
                 </div>
 
                 <div className="bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-black text-[#ffe17c] font-mono text-xs font-black rounded">STEP 4</span>
-                    <h4 className="text-lg font-black">Wire Coinslot &amp; Launch Admin Portal</h4>
+                    <h4 className="text-lg font-black">Wire Weiyu WY-616 / Allan Coinslot &amp; Test Admin</h4>
                   </div>
                   <p className="text-xs text-neutral-700 leading-relaxed">
-                    Wire coinslot pulse to Pi GPIO 2 (Pin 3) with a 10kΩ resistor. Open <code>http://10.0.0.1:3000/admin</code> from your phone or browser to customize rates and voucher codes.
+                    Connect white coin pulse wire via a 10kΩ resistor to <strong>Pin 7</strong> (Orange Pi One <code>PA6</code> / RPi <code>BCM 4</code>), inhibit to <strong>Pin 11</strong> (<code>PA1</code> / <code>BCM 17</code>), and GND to Pin 6. Connect a phone to the AP Wi-Fi, verify captive redirect to <code>http://10.0.0.1/</code>, and open <code>http://10.0.0.1/admin</code> (or <code>http://&lt;WAN_IP&gt;/admin</code>).
                   </p>
                 </div>
 
@@ -1318,19 +1347,21 @@ export default function BuildGuidePage() {
               </div>
               <ul className="text-xs text-neutral-700 space-y-1.5 list-disc list-inside">
                 <li><strong>DNS Masquerade:</strong> Verify <code>wifi.local</code> resolves to <code>10.0.0.1</code> on the client phone.</li>
-                <li><strong>Firewall Table:</strong> SSH into OpenWrt or Pi and run <code>sudo nft list table inet piso_portal</code> to confirm port 80 redirect rules are loaded.</li>
-                <li><strong>Manual Access:</strong> Open browser and navigate directly to <code>http://10.0.0.1:3000</code> or <code>http://wifi.local</code>.</li>
+                <li><strong>Firewall Table:</strong> SSH into OpenWrt or SBC and run <code>sudo nft list table inet piso_portal</code> (or <code>sudo bash scripts/setup-pi-gateway.sh --status</code> in USB-to-LAN mode).</li>
+                <li><strong>AP DHCP Conflict:</strong> In USB-to-LAN mode, ensure the downstream AP has its own DHCP server disabled (AP / Bridge Mode).</li>
+                <li><strong>Manual Access:</strong> Open browser and navigate directly to <code>http://10.0.0.1</code> or <code>http://wifi.local</code>.</li>
               </ul>
             </div>
 
             <div className="bg-white neo-border-3 rounded-2xl p-6 neo-shadow space-y-3">
               <div className="flex items-center gap-2 text-amber-600">
                 <HelpCircle className="w-5 h-5 shrink-0" />
-                <h3 className="text-base font-black text-black">4. Router Reboots When Coins Are Inserted</h3>
+                <h3 className="text-base font-black text-black">4. Orange Pi One / USB-to-LAN Checklist</h3>
               </div>
               <ul className="text-xs text-neutral-700 space-y-1.5 list-disc list-inside">
-                <li><strong>Power Supply Under-capacity:</strong> When the coin solenoid fires, it draws a 350mA spike. A weak 12V 1A adapter will brown out and reset the router.</li>
-                <li><strong>Solution:</strong> Always use the recommended <strong>12V 5A or 10A Centralized Metal PSU</strong>.</li>
+                <li><strong>OS &amp; Kernel:</strong> Use mainline <strong>Armbian Debian 12/13</strong> (kernel 6.x). Legacy kernel <code>3.4</code> / Ubuntu 16.04 lacks <code>libgpiod</code>, <code>nftables</code>, and Node 20 GLIBC support.</li>
+                <li><strong>Edge Interrupt Pins:</strong> On Allwinner H3 (Orange Pi One), keep the COIN wire on <code>PA*</code> or <code>PG*</code> pins (default Pin 7 / <code>PA6</code>); <code>PC*</code>/<code>PD14</code> pins do not fire interrupts.</li>
+                <li><strong>Voltage Brownouts:</strong> Use a 12V 5A/10A centralized PSU with a 5.1V buck converter so coinslot solenoid spikes never reset the SBC or AP.</li>
               </ul>
             </div>
 

@@ -34,7 +34,7 @@ import {
 
 export default function LandingPage() {
   // --- Dynamic Version State ---
-  const [version, setVersion] = useState('v1.1.0');
+  const [version, setVersion] = useState('v1.5.0');
   const [isLiveVersion, setIsLiveVersion] = useState(false);
   const [versionSource, setVersionSource] = useState('');
 
@@ -216,14 +216,14 @@ export default function LandingPage() {
 
       {/* Top Announcement Bar */}
       <aside aria-label="Announcement" className="bg-black text-[#ffe17c] font-mono text-[11px] sm:text-xs py-1.5 sm:py-2 px-3 sm:px-4 border-b-2 border-black flex flex-wrap items-center justify-center gap-1 sm:gap-2 font-bold tracking-wide text-center">
-        <span>🛡️</span>
+        <span>🔌</span>
         <span>
           <strong>{version} RELEASED:</strong>{' '}
-          <span className="hidden sm:inline">OpenPiso Shield Anti-Deauth (OWE/PMF + WIDS), Hardened Auth &amp; Coin Tamper Defense!</span>
-          <span className="sm:hidden">OpenPiso Shield + Hardened!</span>
+          <span className="hidden sm:inline">USB-to-LAN Universal Gateway, Multi-Board SBC Support (Orange Pi One &amp; Raspberry Pi) &amp; OpenPiso Shield!</span>
+          <span className="sm:hidden">USB-to-LAN + Orange Pi One + Shield!</span>
         </span>
-        <a href="#shield" className="underline hover:text-white ml-1 whitespace-nowrap">
-          Security →
+        <a href="#architectures" className="underline hover:text-white ml-1 whitespace-nowrap">
+          Architectures →
         </a>
       </aside>
 
@@ -488,7 +488,7 @@ export default function LandingPage() {
             </h1>
 
             <p className="text-sm sm:text-xl font-medium text-neutral-800 max-w-xl leading-relaxed">
-              The production-grade, security-hardened MIT-licensed Piso-WiFi OS. Protected by <strong>OpenPiso Shield</strong> (OWE/802.11w PMF anti-deauth &amp; WIDS), <strong>Linux nftables</strong>, <strong>HMAC/scrypt auth</strong>, and <strong>ESP32 tamper-guarded coinslots</strong>.
+              MIT-licensed Piso-WiFi OS for <strong>OpenWrt Routers</strong> or <strong>USB-to-LAN Universal Gateways</strong> (<strong>Orange Pi One</strong>, <strong>Raspberry Pi</strong> &amp; Linux SBCs + any AP), with <strong>OpenPiso Shield</strong>, <strong>nftables</strong>, and <strong>ESP32 satellites</strong>.
             </p>
 
             {/* 1-Click Installer Box */}
@@ -496,7 +496,7 @@ export default function LandingPage() {
               <div className="flex items-center justify-between text-[11px] sm:text-xs text-neutral-300 font-mono">
                 <span className="flex items-center gap-1.5 truncate">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                  <span className="truncate">⚡ 1-Line Installer (Raspberry Pi &amp; Linux)</span>
+                  <span className="truncate">⚡ 1-Line Installer (Raspberry Pi, Orange Pi &amp; Linux SBCs)</span>
                 </span>
                 <span className="text-emerald-400 font-bold shrink-0 ml-2">curl | bash</span>
               </div>
@@ -513,7 +513,7 @@ export default function LandingPage() {
                 </button>
               </div>
               <p className="text-[10px] sm:text-[11px] text-neutral-400 font-mono leading-tight">
-                ✓ Auto-configures GPIO coinslot • Installs systemd daemons • Generates per-install HMAC secrets &amp; SHA-256 verified OTA
+                ✓ Interactive Setup Type (OpenWrt / USB-to-LAN) • Auto-detects Board &amp; GPIO Pinouts • Installs systemd + SHA-256 OTA
               </p>
             </div>
 
@@ -654,7 +654,7 @@ export default function LandingPage() {
                 <div className="p-2.5 bg-neutral-900 text-neutral-300 rounded-xl font-mono text-[10px] space-y-1">
                   <div className="flex items-center justify-between text-neutral-500 font-bold border-b border-neutral-800 pb-1">
                     <span>PULSE TRAIN MONITOR</span>
-                    <span className="text-emerald-400">GPIO 2 (COIN) ACTIVE</span>
+                    <span className="text-emerald-400">PIN 7 (COIN) ACTIVE</span>
                   </div>
                   <div className="text-neutral-300 truncate">
                     {simLog}
@@ -700,7 +700,7 @@ export default function LandingPage() {
                 }`}
             >
               <span>🔌 Build 2:</span>
-              <span>Universal Standalone Pi Gateway</span>
+              <span>USB-to-LAN Universal Gateway</span>
             </button>
             <button
               onClick={() => setActiveBuild(3)}
@@ -786,14 +786,14 @@ bash scripts/deploy-router.sh \
                 <div>
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <span className="px-2.5 py-1 bg-blue-600 text-white font-black text-xs uppercase rounded">Build 2</span>
-                    <h3 className="text-xl sm:text-3xl font-black">Universal Standalone Pi Gateway (No OpenWrt Needed)</h3>
+                    <h3 className="text-xl sm:text-3xl font-black">USB-to-LAN Universal Gateway (Orange Pi One / RPi / SBC + Any AP)</h3>
                   </div>
                   <p className="text-neutral-700 text-xs sm:text-sm mt-1">
-                    All-in-one setup: Raspberry Pi performs NAT routing, DHCP leasing, nftables firewall, and captive paywall.
+                    All-in-one gateway tested on <strong>Orange Pi One</strong> (Armbian Debian 13) &amp; Raspberry Pi: built-in NIC handles WAN, USB-to-LAN serves NAT, DHCP, <code>nftables</code>, and captive portal to any Wi-Fi AP.
                   </p>
                 </div>
                 <span className="px-3.5 py-1.5 bg-blue-300 neo-border rounded-xl text-xs font-black uppercase neo-shadow-xs shrink-0">
-                  ★ Plug &amp; Play (Any Access Point)
+                  ★ Plug &amp; Play (No OpenWrt Needed)
                 </span>
               </div>
 
@@ -802,42 +802,45 @@ bash scripts/deploy-router.sh \
                   <h4 className="font-black text-base sm:text-lg">System Topology:</h4>
                   <div className="p-3.5 sm:p-4 bg-white neo-border rounded-2xl neo-shadow-sm space-y-2 font-mono text-[11px] sm:text-xs overflow-x-auto">
                     <div className="flex items-center gap-2 text-neutral-800 whitespace-nowrap">
-                      <span className="text-blue-600 font-bold">[ISP Modem]</span> ──Ethernet──&gt; <span className="font-bold">eth0 (Pi WAN / DHCP)</span>
+                      <span className="text-blue-600 font-bold">[ISP Modem]</span> ──Ethernet──&gt; <span className="font-bold">end0 / eth0 (SBC WAN DHCP)</span>
                     </div>
                     <div className="flex items-center gap-2 text-neutral-800 pl-4 sm:pl-6 border-l-2 border-neutral-300 whitespace-nowrap">
-                      ├── 🍓 Raspberry Pi 4 / 5 (Kernel NAT + nftables + Paywall)
+                      ├── 🧠 Orange Pi One / Raspberry Pi (nftables NAT + dnsmasq + Portal + Daemon)
                     </div>
                     <div className="flex items-center gap-2 text-neutral-800 pl-4 sm:pl-6 border-l-2 border-neutral-300 whitespace-nowrap">
-                      └── 🔌 USB3-to-Gigabit LAN (eth1) ──&gt; <span className="font-bold">Any AP (TP-Link, Tenda, Mercusys)</span>
+                      └── 🔌 USB-to-LAN (enx... / eth1: 10.0.0.1/22) ──&gt; <span className="font-bold">Any AP (AP Mode, DHCP OFF)</span>
                     </div>
                     <div className="text-[10px] sm:text-[11px] text-neutral-500 pt-1">
-                      Pi runs native dnsmasq DHCP server (10.0.0.10 - 10.0.3.250 /22) and routes packets directly to ISP.
+                      Configure interactively during <code>install.sh</code> (Setup Type 2) — auto-starts on boot via <code>pisowifi-gateway.service</code>.
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="p-3 bg-white neo-border rounded-xl font-bold space-y-1">
-                      <span className="text-emerald-600 font-black">✓ Zero Flashing:</span>
-                      <p className="text-neutral-600">No need to flash custom OpenWrt firmware onto third-party access point routers.</p>
+                      <span className="text-emerald-600 font-black">✓ Multi-Board Support:</span>
+                      <p className="text-neutral-600">Uses <code>libgpiod</code> on Orange Pi One H3 / Zero 3 / Armbian SBCs and <code>gpiozero</code> on Raspberry Pi.</p>
                     </div>
                     <div className="p-3 bg-white neo-border rounded-xl font-bold space-y-1">
                       <span className="text-purple-600 font-black">✓ Any Wi-Fi Brand:</span>
-                      <p className="text-neutral-600">Plug any standard home router in AP mode (TP-Link Archer, Tenda, Mercusys).</p>
+                      <p className="text-neutral-600">Plug any store-bought router in AP / Bridge mode (TP-Link, Tenda, Mercusys, Ruijie) with its DHCP off.</p>
                     </div>
                   </div>
                 </div>
 
                 <div className="lg:col-span-5 bg-black text-white p-4 sm:p-5 rounded-2xl neo-border font-mono text-xs space-y-3">
                   <div className="text-[#ffe17c] font-bold border-b border-neutral-800 pb-2">
-                    ⚡ Setup Standalone Gateway:
+                    ⚡ Configured Automatically by Installer (or CLI):
                   </div>
-                  <pre className="text-neutral-300 overflow-x-auto p-2 bg-neutral-900 rounded-lg text-[11px] sm:text-xs"><code># Run the gateway setup utility:
+                  <pre className="text-neutral-300 overflow-x-auto p-2 bg-neutral-900 rounded-lg text-[11px] sm:text-xs"><code># Run interactively (pick Setup Type 2):
+sudo bash scripts/install.sh
+
+# Or re-run gateway step standalone:
 sudo bash scripts/setup-pi-gateway.sh \
---wan eth0 \
---lan eth1 \
---subnet 10.0.0.1/22</code></pre>
+  --wan-iface end0 \
+  --lan-iface enx00e04c680b6c \
+  --lan-ip 10.0.0.1</code></pre>
                   <p className="text-[10px] sm:text-[11px] text-neutral-400">
-                    Includes full rollback protection (<code>--rollback</code>) and real-time status diagnostics (<code>--status</code>).
+                    Includes rollback protection (<code>--rollback</code>) and live gateway diagnostics (<code>--status</code>).
                   </p>
                 </div>
               </div>
@@ -1142,9 +1145,9 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
               <div className="w-12 h-12 rounded-xl bg-violet-200 text-black flex items-center justify-center text-2xl font-black neo-border neo-shadow-xs">
                 🔌
               </div>
-              <h3 className="text-xl font-black">Visual 40-Pin GPIO Pinout</h3>
+              <h3 className="text-xl font-black">Multi-Board Visual GPIO Pinout</h3>
               <p className="text-sm font-medium text-neutral-700 leading-relaxed">
-                Configure COIN and INHIBIT pins via an interactive 40-pin header diagram in the admin dashboard with reserved pin safety warnings.
+                Board-aware header selector in Admin Settings for Raspberry Pi (40-pin), Orange Pi One H3 (IRQ-safe <code>PA*</code>/<code>PG*</code> flags), Orange Pi Zero 3 (26-pin), and generic SBCs.
               </p>
             </div>
 
@@ -1207,10 +1210,10 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                   <td className="p-4 sm:p-5 text-neutral-600">iptables / Proprietary daemon</td>
                 </tr>
                 <tr className="hover:bg-amber-50">
-                  <td className="p-4 sm:p-5">Deployment Architectures</td>
-                  <td className="p-4 sm:p-5 bg-amber-100/50 text-neutral-900 font-black">3 Builds (Pi+Router, Standalone Pi, ESP32)</td>
-                  <td className="p-4 sm:p-5 text-neutral-600">OpenWrt Router only</td>
-                  <td className="p-4 sm:p-5 text-neutral-600">Proprietary OrangePi / Pi image only</td>
+                  <td className="p-4 sm:p-5">Deployment &amp; SBC Support</td>
+                  <td className="p-4 sm:p-5 bg-amber-100/50 text-neutral-900 font-black">OpenWrt, USB-to-LAN &amp; ESP32 (RPi, Orange Pi One, Linux SBCs)</td>
+                  <td className="p-4 sm:p-5 text-neutral-600">OpenWrt Router / NodeMCU only</td>
+                  <td className="p-4 sm:p-5 text-neutral-600">Closed-source paid image</td>
                 </tr>
                 <tr className="hover:bg-amber-50">
                   <td className="p-4 sm:p-5">Multi-Coinslot Satellites</td>
@@ -1293,8 +1296,8 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                   </span>
                 </div>
                 <h3 className="text-lg sm:text-2xl font-black text-black mt-0.5">
-                  {activeBuild === 1 && '🚀 Build 1: Decoupled Pi + OpenWrt Gigabit Router'}
-                  {activeBuild === 2 && '🔌 Build 2: Universal Standalone Pi Gateway (Any AP)'}
+                  {activeBuild === 1 && '🚀 Build 1: Decoupled SBC + OpenWrt Gigabit Router'}
+                  {activeBuild === 2 && '🔌 Build 2: USB-to-LAN Universal Gateway (Orange Pi One / RPi + Any AP)'}
                   {activeBuild === 3 && '⚡ Build 3: ESP32 Satellite Coinslots + Direct Local LAN'}
                 </h3>
               </div>
@@ -1319,7 +1322,7 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                   activeBuild === 2 ? 'bg-black text-[#ffe17c] neo-shadow-sm' : 'bg-white text-black hover:bg-amber-100'
                 }`}
               >
-                <span>🔌 Build 2: Standalone Pi</span>
+                <span>🔌 Build 2: USB-to-LAN Gateway</span>
               </button>
               <button
                 onClick={() => setActiveBuild(3)}
@@ -1376,13 +1379,13 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                     <span className="px-2.5 py-1 bg-black text-[#ffe17c] text-xs font-mono font-black rounded">PHASE 3</span>
                     <span className="text-2xl">🪙</span>
                   </div>
-                  <h3 className="text-xl font-black">Wire Pi GPIO</h3>
+                  <h3 className="text-xl font-black">Wire SBC GPIO</h3>
                   <p className="text-xs font-bold text-neutral-600 leading-relaxed">
-                    Wire 12V coinslot to PSU. Connect pulse signal via 10kΩ inline resistor to Pi GPIO 2 (Pin 3) and inhibit gate to GPIO 3 (Pin 5). No optocoupler needed.
+                    Wire 12V coinslot to PSU. Connect white pulse wire via a 10kΩ inline resistor to Physical Pin 7 (RPi BCM 4) and inhibit gate to Physical Pin 11 (RPi BCM 17).
                   </p>
                 </div>
                 <div className="p-2.5 bg-neutral-900 rounded-xl font-mono text-[11px] text-emerald-400 overflow-x-auto">
-                  <code>GPIO 2 (Pin 3) = Pulse<br />GPIO 3 (Pin 5) = Inhibit</code>
+                  <code>Pin 7 (BCM 4) = Coin Pulse<br />Pin 11 (BCM 17) = Inhibit</code>
                 </div>
               </div>
 
@@ -1399,7 +1402,7 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                   </p>
                 </div>
                 <div className="p-2.5 bg-emerald-100 neo-border rounded-xl font-mono text-[11px] text-emerald-900 font-bold text-center">
-                  <code>http://192.168.1.240:3000/admin</code>
+                  <code>http://192.168.1.240/admin</code>
                 </div>
               </div>
             </div>
@@ -1414,13 +1417,13 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                     <span className="px-2.5 py-1 bg-black text-[#ffe17c] text-xs font-mono font-black rounded">PHASE 1</span>
                     <span className="text-2xl">💻</span>
                   </div>
-                  <h3 className="text-xl font-black">Clone &amp; Install</h3>
+                  <h3 className="text-xl font-black">Flash OS &amp; Run Installer</h3>
                   <p className="text-xs font-bold text-neutral-600 leading-relaxed">
-                    Clone the repo to your Raspberry Pi 4 or 5 and execute the 1-click automated setup script.
+                    Flash Armbian Debian 12/13 on Orange Pi One (or RPi OS on Raspberry Pi) and run the 1-line installer.
                   </p>
                 </div>
                 <div className="p-2.5 bg-neutral-900 rounded-xl font-mono text-[11px] text-amber-300 overflow-x-auto">
-                  <code>git clone https://github.com/haliknihudas666/open-piso-wifi.git<br />sudo bash scripts/install.sh</code>
+                  <code>curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash</code>
                 </div>
               </div>
 
@@ -1431,13 +1434,13 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                     <span className="px-2.5 py-1 bg-black text-[#ffe17c] text-xs font-mono font-black rounded">PHASE 2</span>
                     <span className="text-2xl">🔌</span>
                   </div>
-                  <h3 className="text-xl font-black">Enable Pi Gateway</h3>
+                  <h3 className="text-xl font-black">Select USB-to-LAN &amp; Board</h3>
                   <p className="text-xs font-bold text-neutral-600 leading-relaxed">
-                    Configure the Pi as an all-in-one NAT router, DHCP server (10.0.0.1/22), and captive paywall with zero OpenWrt flashing.
+                    Choose Setup Type <code>2</code> (USB-to-LAN) and confirm your detected board, WAN (<code>end0</code>/<code>eth0</code>), and USB-to-LAN NIC — it configures <code>nftables</code> &amp; <code>dnsmasq</code> automatically.
                   </p>
                 </div>
                 <div className="p-2.5 bg-neutral-900 rounded-xl font-mono text-[11px] text-amber-300 overflow-x-auto">
-                  <code>sudo bash scripts/setup-pi-gateway.sh --wan eth0 --lan eth1 --subnet 10.0.0.1/22</code>
+                  <code>sudo bash scripts/setup-pi-gateway.sh --status</code>
                 </div>
               </div>
 
@@ -1450,11 +1453,11 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                   </div>
                   <h3 className="text-xl font-black">Plug Any Access Point</h3>
                   <p className="text-xs font-bold text-neutral-600 leading-relaxed">
-                    Connect USB-LAN adapter (eth1) to the WAN port of any standard home Wi-Fi router (TP-Link, Tenda, Mercusys) in AP mode.
+                    Plug your USB-to-LAN adapter into the LAN port of any Wi-Fi router set to <strong>AP / Bridge Mode</strong> with its DHCP server OFF.
                   </p>
                 </div>
                 <div className="p-2.5 bg-neutral-900 rounded-xl font-mono text-[11px] text-emerald-400 overflow-x-auto">
-                  <code>eth0 = ISP Internet<br />eth1 = Client Access Point</code>
+                  <code>end0/eth0 = ISP WAN<br />enx.../eth1 = AP LAN (10.0.0.1)</code>
                 </div>
               </div>
 
@@ -1465,13 +1468,13 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                     <span className="px-2.5 py-1 bg-black text-[#ffe17c] text-xs font-mono font-black rounded">PHASE 4</span>
                     <span className="text-2xl">🪙</span>
                   </div>
-                  <h3 className="text-xl font-black">Wire &amp; Test Live</h3>
+                  <h3 className="text-xl font-black">Wire Coinslot &amp; Test</h3>
                   <p className="text-xs font-bold text-neutral-600 leading-relaxed">
-                    Wire coinslot to Pi GPIO 2 (Pin 3) via 10kΩ resistor. Test captive portal redirection and DHCP leasing on clients.
+                    Wire Weiyu WY-616 / Allan coin pulse via 10kΩ resistor to Pin 7 (Orange Pi <code>PA6</code> / RPi <code>BCM 4</code>) &amp; inhibit to Pin 11 (<code>PA1</code> / <code>BCM 17</code>).
                   </p>
                 </div>
                 <div className="p-2.5 bg-emerald-100 neo-border rounded-xl font-mono text-[11px] text-emerald-900 font-bold text-center">
-                  <code>http://10.0.0.1:3000/admin</code>
+                  <code>http://10.0.0.1/admin</code>
                 </div>
               </div>
             </div>
@@ -1820,7 +1823,7 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                 <span className="text-emerald-400 font-bold">
                   {activeBuild === 3
                     ? 'Connect Coin Signal to ESP32 Pin 18 (ISR) & Inhibit to Pin 19'
-                    : 'Connect Coin Signal to Raspberry Pi Pin 3 (GPIO 2) & Inhibit to Pin 5 (GPIO 3)'}
+                    : 'Pin 7 = Coin (RPi BCM 4 / OPi One PA6) • Pin 11 = Inhibit (RPi BCM 17 / OPi One PA1)'}
                 </span>
               </div>
               <div className="text-right text-[11px] font-mono text-amber-400 sm:hidden">
@@ -1861,12 +1864,12 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                                │                │          │                  │        │
                                ▼ (Direct)       ▼ (Pulse)  ▼ (5V Power)       ▼ (GND)  │
 ┌──────────────────────────────────────────────────────────────────────────────────────┴─┐
-│  🍓 RASPBERRY PI 3B+/4B/5  OR  🎛️ ESP32 DEVKIT CONTROLLER                               │
+│  🍓 RASPBERRY PI / 🍊 ORANGE PI ONE  OR  🎛️ ESP32 DEVKIT CONTROLLER                     │
 │                                                                                        │
 │   • Power IN: 5V (Direct from Buck Converter OUT+)  +  GND (Pin 6 Common Ground)       │
-│   • GPIO 2 (Physical Pin 3)  OR  ESP32 GPIO 18  ◄── VIA 10kΩ RESISTOR (Coin Pulse)     │
-│   • GPIO 3 (Physical Pin 5)  OR  ESP32 GPIO 19  ◄── DIRECT WIRE (Inhibit / Coin Lock)  │
-│   • Gigabit eth0 (Static 192.168.1.240) ───────────► Ruijie Router LAN 1 Port         │
+│   • Pin 7 (RPi BCM 4 / OPi PA6)  OR ESP32 GPIO 18 ◄── VIA 10kΩ RESISTOR (Coin Pulse)   │
+│   • Pin 11 (RPi BCM 17 / OPi PA1) OR ESP32 GPIO 19 ◄── DIRECT WIRE (Inhibit Gate)      │
+│   • OpenWrt Mode: eth0 -> Ruijie LAN 1  |  USB-to-LAN Mode: Built-in WAN + USB LAN AP  │
 └────────────────────────────────────────────────────────────────────────────────────────┘`}</code></pre>
               </div>
             </div>
@@ -1903,12 +1906,12 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                     <tr>
                       <td className="py-2 font-bold text-white">⚪ White</td>
                       <td>Coin Pulse Signal</td>
-                      <td>10kΩ Resistor → GPIO 2 (Pin 3) or ESP32 GPIO 18</td>
+                      <td>10kΩ Resistor → Pin 7 (RPi BCM 4 / OPi One PA6) or ESP32 GPIO 18</td>
                     </tr>
                     <tr>
                       <td className="py-2 font-bold text-neutral-400">🔘 Gray</td>
                       <td>Inhibit Gate Line</td>
-                      <td>Relay / GPIO 3 (Pin 5) or ESP32 GPIO 19 (Blocks insertion)</td>
+                      <td>Pin 11 (RPi BCM 17 / OPi One PA1) or ESP32 GPIO 19 (Blocks coin drop)</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1983,7 +1986,10 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
                 <div className="space-y-2.5 pt-2 font-mono text-xs">
                   <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl">
                     <span className="font-bold text-emerald-700">✓ Verified &amp; Tested:</span>
-                    <p className="text-[11px] text-neutral-800 mt-0.5">Raspberry Pi 3B+, 4B, 5 (Debian 12 Bookworm, DietPi, Ubuntu Server)</p>
+                    <ul className="text-[11px] text-neutral-800 mt-1 list-disc list-inside space-y-0.5">
+                      <li><strong>Raspberry Pi 3B+, 4B, 5</strong> (Debian 12 Bookworm, Ubuntu Server)</li>
+                      <li><strong>Orange Pi One</strong> (Allwinner H3, Armbian Debian 13 Trixie + USB-to-LAN)</li>
+                    </ul>
                   </div>
                   <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl">
                     <span className="font-bold text-amber-800">🧪 Actively Seeking Testers:</span>
@@ -2185,14 +2191,14 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
               Ready In Under 3 Minutes
             </h2>
             <p className="text-neutral-400 font-mono text-xs sm:text-sm">
-              Run this single command on a clean Raspberry Pi OS or Ubuntu/Debian Linux installation:
+              Run this single command on Raspberry Pi OS or Armbian Debian 12/13 (Bookworm / Trixie) and choose OpenWrt or USB-to-LAN:
             </p>
           </div>
 
           <div className="bg-neutral-900 border-2 border-neutral-700 rounded-2xl p-5 sm:p-8 space-y-4 neo-shadow-lg">
             <div className="flex items-center justify-between font-mono text-xs text-neutral-400 border-b border-neutral-800 pb-3">
               <span>bash terminal</span>
-              <span className="text-emerald-400">root@raspberrypi:~#</span>
+              <span className="text-emerald-400">orangepi@orangepione:~$</span>
             </div>
             <pre className="font-mono text-xs sm:text-sm text-amber-300 overflow-x-auto p-4 bg-black rounded-xl border border-neutral-800">
               <code>curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash</code>
@@ -2244,11 +2250,11 @@ const char* SHARED_SECRET = &quot;change-me-to-a-secure-secret&quot;;</code></pr
 
             <details className="group bg-[#f6f4ea] neo-border rounded-2xl p-5 neo-shadow-xs">
               <summary className="font-black text-base cursor-pointer list-none flex items-center justify-between">
-                <span>Can I use a normal home Wi-Fi router instead of flashing OpenWrt?</span>
+                <span>Can I use an Orange Pi One or a normal home Wi-Fi router instead of flashing OpenWrt?</span>
                 <span className="transition group-open:rotate-180">▼</span>
               </summary>
               <p className="mt-3 text-sm text-neutral-700 font-medium leading-relaxed">
-                Yes! With <strong>Build 2 (Universal Standalone Pi Gateway)</strong>, the Raspberry Pi performs the routing, NAT, and captive paywall itself. You can connect any standard off-the-shelf home router (TP-Link, Tenda, Mercusys) in standard Access Point mode using a USB-to-LAN gigabit adapter.
+                Yes! Choose <strong>Setup Type 2 (USB-to-LAN Universal Gateway)</strong> during <code>install.sh</code>. Your Orange Pi One (running mainline Armbian Debian 12/13), Raspberry Pi, or Linux SBC runs <code>nftables</code> NAT, <code>dnsmasq</code> DHCP, and the captive paywall itself — just plug any consumer Wi-Fi router (TP-Link, Tenda, Mercusys) set to Access Point / Bridge mode into the USB-to-LAN adapter.
               </p>
             </details>
 

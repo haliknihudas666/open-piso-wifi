@@ -2,17 +2,17 @@
 
 <div align="center">
 
-![OpenPisoWiFi Banner](https://img.shields.io/badge/System-v1.1.0-blue?style=for-the-badge&logo=raspberrypi&logoColor=white)
-![Portal Version](https://img.shields.io/badge/Portal-v1.1.0-emerald?style=for-the-badge&logo=nextdotjs&logoColor=white)
-![Daemon Version](https://img.shields.io/badge/Daemon-v1.1.0-purple?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![OpenPisoWiFi Banner](https://img.shields.io/badge/System-v1.5.0-blue?style=for-the-badge&logo=raspberrypi&logoColor=white)
+![Portal Version](https://img.shields.io/badge/Portal-v1.5.0-emerald?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![Daemon Version](https://img.shields.io/badge/Daemon-v1.5.0-purple?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![OpenPiso Shield](https://img.shields.io/badge/OpenPiso_Shield-OWE%2FPMF_%2B_WIDS-059669?style=for-the-badge&logo=shield&logoColor=white)
 ![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12.5%20(Stable)-red?style=for-the-badge&logo=openwrt&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
-**Next-Generation Full-Stack Piso Wi-Fi Vending System & Captive Paywall**  
-*Powered by **Ruijie RG-EW1200G Pro (OpenWrt Gigabit Router)** + **Raspberry Pi Paywall Controller** + **OpenPiso Shield***
+**Full-Stack Piso Wi-Fi Vending System & Captive Paywall**  
+*Supports **OpenWrt Gigabit Routers** (`fw4_nftables` via SSH) OR **USB-to-LAN Universal Gateways** (`local_linux` on **Orange Pi One / Zero 3**, **Raspberry Pi**, & Linux SBCs + Any AP) + **OpenPiso Shield***
 
-[Landing Page](https://openpisowifi.nicolei.games) • [OpenPiso Shield](#-openpiso-shield--security-hardening) • [Multi-Architecture Guide](docs/MULTI_ARCHITECTURE_GUIDE.md) • [Features](#-key-features) • [Network Architecture](#-network-architecture--addressing-scheme) • [Hardware Wiring](#-hardware-wiring-diagram-raspberry-pi-gpio) • [Installation](#-installation-guide-raspberry-pi--openwrt) • [Admin Portal](#-accessing-the-applications) • [Daemon API](#-hardware-daemon-rest-api-reference)
+[Landing Page](https://openpisowifi.nicolei.games) • [Build Guide](https://openpisowifi.nicolei.games/build-guide) • [Multi-Architecture Guide](docs/MULTI_ARCHITECTURE_GUIDE.md) • [Features](#-key-features) • [Network Architecture](#-network-architecture--addressing-scheme) • [Hardware Wiring](#-hardware-wiring-diagram-sbc-gpio) • [Installation](#-installation-guide) • [Admin Portal](#-accessing-the-applications) • [Daemon API](#-hardware-daemon-rest-api-reference)
 
 </div>
 
@@ -20,7 +20,12 @@
 
 ## 📖 Overview
 
-**OpenPisoWiFi** is a production-grade, security-hardened open-source Piso Wi-Fi vending machine, captive paywall, and multi-architecture kiosk controller system. It cleanly decouples gigabit routing, dual-band Wi-Fi broadcasting (with **OWE & 802.11w PMF** anti-deauth protection), and kernel-level `nftables` packet filtering on an **OpenWrt Router** or **Standalone Linux Gateway**, with tamper-guarded coin pulse aggregation via an **ESP32 microcontroller bridge** or direct **Raspberry Pi / SBC GPIO**, and zero-config remote admin access via **Cloudflare Tunnel (`trycloudflare.com`)** & **Telegram Bot**.
+**OpenPisoWiFi** is a security-hardened, open-source Piso Wi-Fi vending system, captive paywall, and multi-board kiosk controller. It runs in two deployment modes selectable during installation:
+
+1. **OpenWrt Router Mode (`openwrt` / `fw4_nftables`)**: Decouples gigabit routing, dual-band Wi-Fi (with **OWE & 802.11w PMF** anti-deauth protection), and kernel-level `nftables` enforcement on an OpenWrt router (`192.168.1.1`) while a Raspberry Pi / SBC (`192.168.1.240`) runs the paywall and coin daemon.
+2. **USB-to-LAN Universal Gateway Mode (`usb-lan` / `local_linux`)**: Turns an **Orange Pi One (Allwinner H3)**, **Orange Pi Zero 3 (H618)**, **Raspberry Pi**, or generic Armbian/Debian SBC into the complete router (`nftables` NAT + captive portal redirect + `dnsmasq` DHCP on `10.0.0.1/22` over a USB-to-LAN adapter connected to **any Wi-Fi AP** in AP/Bridge mode).
+
+Coin detection supports direct SBC GPIO (`gpiozero`/`lgpio` on Raspberry Pi, `libgpiod` v2/v1 on Orange Pi / Armbian) as well as wireless **ESP32 microcontroller satellites**, with zero-config remote admin via **Cloudflare Tunnel (`trycloudflare.com`)** & **Telegram Bot**. On 32-bit ARM (`armv7l` / `armhf`, such as Orange Pi One), the portal automatically uses Prisma's WASM SQLite adapter (`@prisma/adapter-better-sqlite3`).
 
 🌐 **Official Website / Landing Page**: [https://openpisowifi.nicolei.games/](https://openpisowifi.nicolei.games/)
 
@@ -46,7 +51,8 @@ By utilizing native Linux `nftables` sets with kernel-level expiry timeouts, int
 ### 💻 Admin Dashboard (`/admin` - Default PIN: `1234`)
 - **📈 Real-Time Revenue Analytics**: Live sales metrics, today's income, all-time earnings, and active session counts.
 - **💰 Cash Box Auditing**: Live coin vault tracker with collection audit logging and one-click cash drawer reset.
-- **🛠️ Interactive 40-Pin GPIO Pinout Selector**: Visual 40-pin Raspberry Pi pinout diagram in Settings to easily configure COIN and INHIBIT pins with safety alerts for reserved pins (I2C/SPI/UART) and real-time hot-reloading.
+- **🛠️ Interactive Multi-Board GPIO Pinout Selector**: Board-aware pin header map in Settings supporting **Raspberry Pi (40-pin)**, **Orange Pi One / PC / Lite (40-pin H3 with IRQ-capable `PA*`/`PG*` indicators)**, **Orange Pi Zero 3 / Zero 2 (26-pin H618)**, **Generic Linux SBC**, and **x86 Serial** — with reserved-pin warnings and hot-reloading.
+- **🔌 Dual-Mode Router & USB-to-LAN Control**: Manage either a remote OpenWrt router over SSH or a local USB-to-LAN Linux gateway (`WAN_IFACE` / `LAN_IFACE`, `dnsmasq` DHCP/DNS, `nftables` sets, and QoS) straight from the Admin Portal.
 - **🩺 Hardware & Coin Debugger (`/admin` Hardware Tab)**: Dedicated diagnostic console to monitor live coin pulses, verify multi-coin detection (₱1, ₱5, ₱10, ₱20), toggle Inhibit states (Enable/Block), clear pulse counters, and export logs as JSON.
 - **👥 Active Session Manager**: Real-time table of connected customers with IP, MAC, remaining time, pause state, bonus time addition (`+15m`), and kick/disconnect controls.
 - **🛡️ Device Manager (VIP Whitelist & Blacklist)**:
@@ -81,18 +87,41 @@ OpenPisoWiFi includes **OpenPiso Shield**, an integrated wireless, network, and 
 
 ## 🌐 Network Architecture & Addressing Scheme
 
-The architecture leaves the OpenWrt router address untouched while providing seamless mobile customer access:
+OpenPisoWiFi supports two wired gateway topologies depending on your hardware:
 
-- **Router Gateway (Untouched)**: OpenWrt remains at its standard default **`192.168.1.1`** (restricted to Raspberry Pi & VIP Whitelist for management).
-- **Raspberry Pi Portal**: Hosted at static IP **`192.168.1.240`** on **Port 80** via the Daemon HMAC reverse proxy (`127.0.0.1:3000` upstream).
-- **Friendly Domain**: Accessible via **`http://wifi.local/`** (resolved via OpenWrt `dnsmasq`).
-- **Direct Mobile Shortcut**: Accessible via **`http://10.0.0.1/`** (alias `10.0.0.1/32` bound to `br-lan` and redirected to the portal).
+### Mode 1: OpenWrt Router (`openwrt` — Untouched Default Addressing)
+- **Router Gateway**: OpenWrt remains at its standard **`192.168.1.1`** (restricted to the Pi / SBC & VIP Whitelist for management).
+- **Controller Portal (Pi / SBC)**: Static IP **`192.168.1.240`** on **Port 80** via the Daemon HMAC reverse proxy (`127.0.0.1:3000` upstream).
+- **Friendly Domain & Mobile Shortcut**: **`http://wifi.local/`** (via OpenWrt `dnsmasq`) and **`http://10.0.0.1/`** (alias `10.0.0.1/32` bound to `br-lan`).
 
 | Device | Role | IP Address | Description |
 | :--- | :--- | :--- | :--- |
-| **Ruijie RG-EW1200G Pro** | OpenWrt Gateway & AP | **`192.168.1.1`** (Untouched) | Dual-band AP (2.4GHz & 5GHz OWE/PMF), DHCP server, hardened `nftables` captive firewall, `piso-wids`, & `dnsmasq` |
-| **Raspberry Pi** | Paywall & Hardware Daemon | **`192.168.1.240`** | Daemon Port 80 Proxy & Control API (:4000), localhost Next.js Portal (`127.0.0.1:3000`), Smart Coin Slot & Inhibit Control (Default: PIN 7 / BCM 4 Coin, PIN 11 / BCM 17 Inhibit) |
+| **Ruijie RG-EW1200G Pro** | OpenWrt Gateway & AP | **`192.168.1.1`** | Dual-band AP (2.4GHz & 5GHz OWE/PMF), DHCP server, hardened `nftables` captive firewall, `piso-wids`, & `dnsmasq` |
+| **Raspberry Pi / SBC** | Paywall & Hardware Daemon | **`192.168.1.240`** | Daemon Port 80 Proxy & Control API (:4000), Next.js Portal (`127.0.0.1:3000`), Smart Coin Slot & Inhibit Control (Default RPi: Pin 7 / BCM 4 Coin, Pin 11 / BCM 17 Inhibit) |
 | **Wi-Fi Clients** | Smartphones / Laptops | `192.168.1.10 - 192.168.1.230` | Dynamic DHCP clients (`2h` lease) with AP isolation enabled |
+
+### Mode 2: USB-to-LAN Universal Gateway (`usb-lan` — Orange Pi One / Raspberry Pi + Any AP)
+Ideal when using an **Orange Pi One**, **Orange Pi Zero 3**, or **Raspberry Pi** with a **USB-to-LAN adapter** and **any commercial Wi-Fi router / Access Point** (configured in AP / Bridge Mode with its own DHCP server turned OFF):
+
+| Interface / Device | Role | IP Address | Description |
+| :--- | :--- | :--- | :--- |
+| **Built-in NIC** (`end0` / `eth0`) | **WAN (ISP / Modem)** | DHCP Client | Plugs into your ISP modem / fiber router for upstream internet |
+| **USB-to-LAN** (`enx...` / `eth1`) | **LAN (Customer AP)** | **`10.0.0.1/22`** | Plugs into your AP's LAN port; runs `dnsmasq` DHCP/DNS + `nftables` `inet piso_portal` NAT & captive redirect |
+| **Wi-Fi Clients (via AP)** | Smartphones / Laptops | `10.0.0.10 - 10.0.3.250` | Unauthenticated HTTP probes redirect to `http://10.0.0.1/` (`wifi.local`); authorized MACs get NAT internet |
+
+```mermaid
+flowchart LR
+    ISP["🌐 ISP Modem / Router"] -->|"Ethernet (DHCP)"| WAN["Built-in NIC (end0 / eth0)"]
+    subgraph SBC ["Orange Pi One / Raspberry Pi (local_linux)"]
+        WAN --> NAT["nftables inet piso_portal<br/>NAT + Auth Sets + Redirect"]
+        LAN["USB-to-LAN (enx... / eth1)<br/>10.0.0.1/22 + dnsmasq"] <--> NAT
+        Coin["🪙 Weiyu WY-616 / Allan<br/>Pin 7 Coin • Pin 11 Inhibit"] -->|"libgpiod / gpiozero"| Daemon["⚡ Daemon :4000 & Port 80 Proxy"]
+        Daemon <--> Portal["🌐 Next.js Portal (127.0.0.1:3000)"]
+        Daemon -->|"nft add/delete element"| NAT
+    end
+    LAN -->|"Ethernet to AP LAN Port"| AP["📡 Any Wi-Fi AP (AP/Bridge Mode, DHCP OFF)"]
+    AP -->|"Wi-Fi"| Clients["📱 Customers (10.0.0.10 - 10.0.3.250)"]
+```
 
 ---
 
@@ -143,108 +172,92 @@ graph TD
 
 ---
 
-## 🔌 Hardware Wiring Diagram (Raspberry Pi GPIO)
+## 🔌 Hardware Wiring Diagram (SBC GPIO)
 
-Multi-coin acceptors (e.g. **CL168**, **Allan 1239A**, **HX-616**) operate on **12V DC** power supply. The Raspberry Pi controls the slot via **Coin Signal (Input)** and **Inhibit Line (Output)**.
+Multi-coin acceptors (e.g. **Weiyu WY-616**, **CL168**, **Allan 1239A**, **HX-616**) operate on a **12V DC** power supply. The controller SBC reads **Coin Signal (Input)** and drives the **Inhibit Line (Output)**.
 
 > [!CAUTION]
 > **Voltage Protection & Common Ground!**  
-> 1. Connecting 12V directly to the Raspberry Pi GPIO will **permanently burn** the SoC. The **Coin Signal** must have a **10kΩ series resistor** inline before reaching the GPIO pin. No optocoupler needed.
-> 2. The 12V power supply **negative / GND terminal MUST be connected to the Raspberry Pi GND pin** for a shared ground reference.
+> 1. Connecting 5V–12V directly to a 3.3V SBC GPIO will **permanently damage** the SoC. Always put a **10kΩ series resistor** inline on the **Coin Signal** wire (add a 4.7kΩ pull-down divider to GND if your acceptor outputs >5V on its coin wire).
+> 2. The 12V power supply **negative / GND terminal MUST be connected to a SBC GND pin** (e.g., Physical Pin 6 / 9 / 14 / 20 / 39) for a shared ground reference.
+> 3. **Orange Pi One (Allwinner H3) Note:** Hardware edge interrupts (`libgpiod`) are only supported on **`PA*` (GPIO 0–21)** and **`PG*` (GPIO 192–205)** pins. Use the default pins below (Physical Pins 7, 11, 13 match identically across Raspberry Pi and Orange Pi One).
 
 ```
   +-------------------------------------+
-  |     🪙 Multi-Coin Acceptor (CL168)  |
-  |  • 12V DC Power (+)                 | <--- 12V 2A Power Supply (+)
-  |  • Ground / DC Power (-)            | <--- 12V Supply GND & RPi GND (Pin 6/9/14/20)
-  |  • Inhibit / Block Line             | <--- Raspberry Pi Pin 11 (BCM 17 / Inhibit)
+  | 🪙 Coin Acceptor (Weiyu WY-616 / CL168 / Allan)
+  |  • 12V DC Power (+)                 | <--- 12V 2A+ Power Supply (+)
+  |  • Ground / DC Power (-)            | <--- 12V Supply GND & SBC GND (Pin 6/9/14/20)
+  |  • Inhibit / Block Line             | <--- Physical Pin 11 (RPi BCM 17 / OPi One PA1)
   |  • Coin Signal Pulse Line           |
   +------------------+------------------+
                      │
                      │   [ 10kΩ Resistor in series ]
-                     └───/\/\/\/\───────┬───────────────────> Raspberry Pi Physical Pin 7
-                                        │                     (BCM GPIO 4)
+                     └───/\/\/\/\───────┬───────────────────> Physical Pin 7
+                                        │                     (RPi BCM 4 / OPi One PA6)
                                  [ 4.7kΩ Resistor ]*
-                                        │  *(Optional divider if coin line outputs 12V)
+                                        │  *(Divider to GND if coin line outputs 5V–12V)
   +-------------------------------------┴-------------------+
-  |  Raspberry Pi Ground (Physical Pin 6 / 9 / 14 / 20 / 39)|
+  |  SBC Ground (Physical Pin 6 / 9 / 14 / 20 / 39)         |
   +---------------------------------------------------------+
 ```
 
-### Pin Mapping Reference:
-| Function | Raspberry Pi Physical Pin | BCM Number (Software) | WiringPi Number | Description / Logic |
-| :--- | :--- | :--- | :--- | :--- |
-| **COIN Input** | **Pin 7** | **BCM 4** | GPIO 7 | Falling-edge pulse train (12–400ms width validated) |
-| **INHIBIT Output**| **Pin 11** | **BCM 17** | GPIO 0 | `HIGH` = Slot Blocked, `LOW` = Slot Accepts Coins |
-| **BUTTON Input** (Optional) | **Pin 13** | **BCM 27** | GPIO 2 | Physical "Insert Coin" push button (to GND) |
-| **Ground (GND)** | **Pin 6 / 9 / 14 / 20 / 39**| GND | GND | Common ground reference with 12V PSU |
+### Multi-Board Default Pin Mapping Reference (Physical Pins 7 / 11 / 13):
+| Function | Physical Pin | Raspberry Pi (`rpi`) | Orange Pi One (`orangepi_one`, H3) | Orange Pi Zero 3 (`orangepi_zero3`, H618) | Description / Logic |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **COIN Input** | **Pin 7** | **BCM 4** | **`PA6` (GPIO 6)** | **`PC9` (GPIO 73)** | Falling-edge pulse train (12–400ms width validated) |
+| **INHIBIT Output**| **Pin 11** | **BCM 17** | **`PA1` (GPIO 1)** | **`PC6` (GPIO 70)** | `HIGH` = Slot Blocked, `LOW` = Slot Accepts Coins |
+| **BUTTON Input** *(Optional)* | **Pin 13** | **BCM 27** | **`PA0` (GPIO 0)** | **`PC5` (GPIO 69)** | Physical "Insert Coin" push button (to GND) |
+| **Ground (GND)** | **Pin 6 / 9 / 14 / 20 / 39** | GND | GND | GND | Common ground reference with 12V PSU |
 
 > [!NOTE]
-> Physical Pins **3 & 5** (BCM 2 / 3) have permanent **1.8kΩ I2C pull-up resistors** on Raspberry Pi boards and are reserved for I2C displays; OpenPisoWiFi defaults to **Physical Pin 7 (BCM 4)** and **Physical Pin 11 (BCM 17)** to avoid electrical false-triggering. Pins remain configurable in **Admin Settings** (`/admin`).
+> Physical Pins **3 & 5** on Raspberry Pi have permanent **1.8kΩ I2C pull-up resistors** and are avoided by default. Every board's pinout diagram and GPIO pin numbers can be adjusted live from **Admin Settings** (`/admin`).
 
 ### Physical Cabling:
-1. **WAN Port (Ruijie Router)**: Connect Ethernet cable to your ISP modem / Fiber ONU.
-2. **LAN Port 1 (Ruijie Router)**: Connect Ethernet cable to the Raspberry Pi Ethernet port (`eth0`).
-3. **LAN Port 2 / 3**: Available for PC maintenance or wired network expansion.
+- **OpenWrt Mode:** Plug OpenWrt router **WAN** to your ISP modem, and **LAN 1** to your Raspberry Pi / SBC Ethernet (`eth0`).
+- **USB-to-LAN Mode (Orange Pi One / Raspberry Pi):** Plug built-in RJ45 (`end0` / `eth0`) into your **ISP modem**, and plug your **USB-to-LAN adapter** (`enx...` / `eth1`) into a **LAN port on any Wi-Fi Access Point** (set the AP to **AP / Bridge Mode** with its own DHCP server **disabled**).
 
 ---
 
-## 🚀 Installation Guide (Raspberry Pi & OpenWrt)
+## 🚀 Installation Guide
 
-OpenPisoWiFi uses **pre-compiled release bundles** distributed via GitHub Releases. There is **zero client-side compiling**, eliminating RAM exhaustion, SD-card wear, and 25-minute build times. First-time setup finishes in **~30 seconds**.
+OpenPisoWiFi uses **pre-compiled release bundles** from GitHub Releases with zero client-side building.
 
-### 📡 Step 0: Flash OpenWrt 25.12.5 on Ruijie Router (If not yet flashed)
-Download official **OpenWrt 25.12.5** for **Ruijie RG-EW1200G Pro v1.1** from the [OpenWrt Firmware Selector](https://firmware-selector.openwrt.org/?version=25.12.5&target=ramips%2Fmt7621&id=ruijie_rg-ew1200g-pro-v1.1) or use the 1-click downloader:
-```bash
-# On Linux / Raspberry Pi:
-bash firmware/ruijie-rg-ew1200g-pro/download-firmware.sh
+> [!IMPORTANT]
+> **OS Requirement for Orange Pi One & Linux SBCs:** Flash a modern mainline Linux image such as **Armbian Debian 12 (Bookworm)** or **Armbian Debian 13 (Trixie)** (Linux `6.x` kernel, `GLIBC >= 2.35`). Legacy Ubuntu 16.04 / kernel `3.4` images lack `libgpiod`, `nftables`, and the `GLIBC` version needed for Node.js 20 LTS.
 
-# On Windows:
-powershell -ExecutionPolicy Bypass -File firmware\ruijie-rg-ew1200g-pro\download-firmware.ps1
-```
-Follow the [Ruijie OpenWrt 25.12.5 Guide](firmware/ruijie-rg-ew1200g-pro/README.md) to flash the router.
-
-### 🍓 Step 1: Install on Raspberry Pi
-Open a terminal on your Raspberry Pi (via SSH or monitor) and run the 1-line automated installer:
+### Step 1: Run the Interactive 1-Line Installer
+Boot your Raspberry Pi OS or Armbian SBC, connect via SSH, and run:
 
 ```bash
-# ⚡ Recommended 1-Line Installer:
 curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash
 ```
 
-Alternatively, you can clone the repository manually:
-
+Or run locally from a cloned repo / release bundle:
 ```bash
-git clone https://github.com/haliknihudas666/open-piso-wifi.git /home/pi/piso-wifi
-cd /home/pi/piso-wifi
-bash scripts/install.sh
+git clone https://github.com/haliknihudas666/open-piso-wifi.git /home/$USER/open-piso-wifi
+cd /home/$USER/open-piso-wifi
+sudo bash scripts/install.sh
 ```
 
-**What this does automatically:**
-- Installs minimal runtime packages (`curl`, `tar`, `sqlite3`, `iptables-persistent`, `nodejs` 20 LTS).
-- Configures static IP `192.168.1.240/24` (Gateway: `192.168.1.1`).
-- Downloads and extracts the pre-built release package from GitHub Releases.
-- Sets up `.env` configuration files and prepares the SQLite database in WAL mode.
-- Installs and enables `systemd` background services (`pisowifi-portal` and `pisowifi-daemon`) to start on boot.
-- Creates passwordless sudoers rules in `/etc/sudoers.d/openpisowifi` for automated OTA updates.
+**What the interactive installer does automatically:**
+1. **Asks Setup Type:** Choose **`1) OpenWrt Router Setup`** (`fw4_nftables`) or **`2) USB-to-LAN Universal Gateway`** (`local_linux`).
+2. **Auto-Detects Board Type:** Reads `/proc/device-tree/model` to select `rpi`, `orangepi_one`, `orangepi_zero3`, `generic_sbc`, or `x86_serial`, and sets board-accurate GPIO pins & `gpiozero`/`libgpiod` backend.
+3. **Installs Runtime Dependencies:** Installs `nodejs` 20 LTS (with automatic `armv7l` tarball fallback for 32-bit boards), `python3-libgpiod`, `sqlite3`, `cloudflared`, and a `512MB` `/swapfile` on `<1 GB` RAM boards. On 32-bit ARM (`armv7l`), installs `@prisma/adapter-better-sqlite3@6.19.3` for Prisma WASM SQLite support.
+4. **Seeds Environment & Database:** Extracts the release bundle, writes `.env` files, initializes `dev.db` in WAL mode, and seeds your selected board/network settings into SQLite.
+5. **Configures Networking & Services:**
+   - **In USB-to-LAN Mode:** Automatically invokes [`scripts/setup-pi-gateway.sh`](scripts/setup-pi-gateway.sh) to set up `10.0.0.1/22` on your USB-to-LAN NIC, `dnsmasq`, `nftables` `inet piso_portal`, and boot-persistent `pisowifi-gateway.service` — no extra script needed.
+   - **In OpenWrt Mode:** Sets static IP `192.168.1.240/24` and prepares SSH keys for Step 2 below.
 
 ---
 
-### 📡 Step 2: Deploy to Ruijie OpenWrt Router (`192.168.1.1`)
-Connect your Raspberry Pi's Ethernet port to LAN port 1 on the Ruijie RG-EW1200G Pro OpenWrt router, then run:
+### Step 2 *(OpenWrt Mode Only)*: Deploy to Ruijie OpenWrt Router (`192.168.1.1`)
+If you have not yet flashed OpenWrt 25.12.5 on your Ruijie RG-EW1200G Pro v1.1, follow the [Ruijie OpenWrt 25.12.5 Guide](firmware/ruijie-rg-ew1200g-pro/README.md). Otherwise connect Ethernet to LAN port 1 and run:
 
 ```bash
 bash scripts/deploy-router.sh --fresh
 ```
 
-**What this does automatically:**
-- Configures DHCP pool (`192.168.1.10` - `230`) and sets lease times.
-- Clears DHCP options 114 and 160 and disables IPv6 RA/DHCPv6 to optimize captive portal popup speed.
-- Configures `dnsmasq` to resolve `wifi.local` to `192.168.1.240`.
-- Configures dual-band open Wi-Fi SSIDs: **`OpenPisoWiFi` (2.4GHz)** and **`OpenPisoWiFi_5G` (5GHz)**.
-- Binds shortcut IP alias `10.0.0.1/32` to `br-lan`.
-- Installs and activates the dedicated `nftables` captive firewall ruleset (`table inet piso_portal`).
-- Configures Dropbear SSH key authentication so the Raspberry Pi daemon can manage the router without passwords.
+This configures the DHCP pool (`192.168.1.10 - 230`), `wifi.local`, `10.0.0.1` shortcut, dual-band Wi-Fi, `table inet piso_portal` `nftables` rules, and Dropbear SSH keys.
 
 ---
 
@@ -310,7 +323,7 @@ npm run uninstall:rpi
 
 ## 🏷️ Automated Semantic Versioning
 
-OpenPisoWiFi includes an automated semantic versioning engine ([scripts/auto-version.mjs](file:///d:/Hudas/Documents/Repository/piso-wifi/scripts/auto-version.mjs)) that tracks and bumps versions independently:
+OpenPisoWiFi includes an automated semantic versioning engine ([scripts/auto-version.mjs](scripts/auto-version.mjs)) that tracks and bumps versions independently:
 - **`pisowifi-portal`**: Captive portal, customer UI, admin dashboard, SQLite schema.
 - **`pisowifi-daemon`**: Hardware GPIO listener, OpenWrt Dropbear SSH router controller.
 - **Master Release (`vX.Y.Z`)**: The root release package for OTA distribution.
@@ -365,7 +378,7 @@ Develop and test the entire system on Windows, macOS, or Linux without physical 
 
 ### 1. Start the Hardware Daemon
 ```bash
-cd pisowifi-daemon
+cd daemon
 npm install
 npm run dev
 ```
@@ -373,7 +386,7 @@ npm run dev
 
 ### 2. Start the Web Portal
 ```bash
-cd pisowifi-portal
+cd portal
 npm install
 npx prisma db push
 npx tsx prisma/seed.ts
@@ -474,7 +487,20 @@ sudo journalctl -u pisowifi-portal.service -f
 sudo journalctl -u pisowifi-daemon.service -f
 ```
 
-### OpenWrt Firewall & Client Diagnostics:
+### USB-to-LAN Gateway Diagnostics (`local_linux` Mode):
+```bash
+# Inspect WAN/LAN interfaces, active nftables sets, dnsmasq & systemd services
+sudo bash scripts/setup-pi-gateway.sh --status
+
+# View local nftables table, authorized sessions, whitelist & blacklist
+sudo nft list table inet piso_portal
+
+# Check DHCP leases and USB-to-LAN gateway service
+cat /var/lib/misc/dnsmasq.leases
+sudo systemctl status pisowifi-gateway.service dnsmasq.service
+```
+
+### OpenWrt Firewall & Client Diagnostics (`openwrt` Mode):
 ```bash
 # View active authorized client MAC addresses (with remaining timeout)
 ssh root@192.168.1.1 "nft list set inet piso_portal piso_auth"
@@ -537,9 +563,9 @@ curl -H "X-Daemon-Secret: $SECRET" http://127.0.0.1:4000/api/hardware/debug
 
 OpenPisoWiFi is a 100% community-driven, vendor-neutral open-source project. We actively welcome contributions, real-world field benchmarks, and support for alternative hardware platforms:
 
-- **Single-Board Computers & Mini PCs**: Tested on Raspberry Pi 3B+/4B/5. Actively seeking testers and GPIO driver profiles for **Orange Pi** (Zero 2W, Zero 3, 3B, 5/5 Plus), **Banana Pi**, **NanoPi**, and **x86_64 thin clients / mini PCs** (Intel N100, HP T630, Dell Wyse).
-- **Routers & Access Points**: Tested on Ruijie Reyee EW1200G Pro (OpenWrt 25.12.5). Seeking test reports and UCI configuration profiles for **TP-Link** (Archer C6/A6, WR840N, WR940N), **GL.iNet** (Flint, Beryl AX, Opal), **Mikrotik RouterOS**, and **Ubiquiti UniFi APs**.
-- **Payment & Vending Hardware**: Tested with Allan and Weiyu multi-coinslots. Open for integration with **ICT Paper Bill Acceptors** (P70, L70, TP70), motorized coin hoppers, and custom pulse validators.
+- **Single-Board Computers & Mini PCs**: Verified on **Raspberry Pi 3B+/4B/5** and **Orange Pi One (Allwinner H3, Armbian Debian 13 Trixie + USB-to-LAN)**. Actively welcoming test reports for **Orange Pi** (Zero 2W, Zero 3, 3B, 5/5 Plus), **Banana Pi**, **NanoPi**, and **x86_64 thin clients / mini PCs** (Intel N100, HP T630, Dell Wyse).
+- **Routers & Access Points**: Tested on **Ruijie Reyee EW1200G Pro (OpenWrt 25.12.5)** and standard consumer APs behind **USB-to-LAN** mode. Seeking OpenWrt UCI test reports for **TP-Link** (Archer C6/A6, WR840N, WR940N), **GL.iNet** (Flint, Beryl AX, Opal), **Mikrotik RouterOS**, and **Ubiquiti UniFi APs**.
+- **Payment & Vending Hardware**: Verified with **Weiyu WY-616** and **Allan** multi-coinslots. Open for integration with **ICT Paper Bill Acceptors** (P70, L70, TP70), motorized coin hoppers, and custom pulse validators.
 
 Read our full [Contributing Guidelines](CONTRIBUTING.md) to get started, or open an issue on [GitHub](https://github.com/haliknihudas666/open-piso-wifi/issues)!
 

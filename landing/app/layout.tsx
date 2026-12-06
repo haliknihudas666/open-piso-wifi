@@ -18,11 +18,11 @@ const spaceMono = Space_Mono({
 
 export const metadata: Metadata = {
   title: 'OpenPisoWiFi — Free & Open-Source Piso Wi-Fi Operating System',
-  description: 'The modern, security-hardened open-source Piso-WiFi operating system with zero license fees. Protected by OpenPiso Shield (OWE/802.11w PMF anti-deauth & WIDS), Linux nftables, ESP32 tamper-guarded coinslots, and Cloudflare Tunnel + Telegram remote admin access.',
-  keywords: ['piso wifi', 'open source piso wifi', 'captive portal', 'openwrt', 'raspberry pi', 'esp32 coinslot', 'anti deauth', '802.11w pmf', 'openpiso shield', 'juanfi alternative', 'lpb alternative'],
+  description: 'Open-source Piso-WiFi OS with zero license fees. Run on OpenWrt Gigabit Routers or USB-to-LAN Universal Gateways (Orange Pi One, Raspberry Pi, Linux SBCs + any AP), protected by OpenPiso Shield (OWE/802.11w PMF + WIDS), nftables, and Cloudflare Tunnel + Telegram remote admin.',
+  keywords: ['piso wifi', 'open source piso wifi', 'captive portal', 'openwrt', 'orange pi one', 'usb to lan piso wifi', 'raspberry pi', 'esp32 coinslot', 'anti deauth', '802.11w pmf', 'openpiso shield', 'juanfi alternative', 'lpb alternative'],
   openGraph: {
     title: 'OpenPisoWiFi — Free & Open-Source Piso Wi-Fi Operating System',
-    description: 'Stop paying vendor license fees. Run your vending hotspot on Raspberry Pi, OpenWrt, and ESP32 with OpenPiso Shield anti-deauth, hardened nftables, and cloud fleet control.',
+    description: 'Stop paying vendor license fees. Run your hotspot on Orange Pi One, Raspberry Pi, OpenWrt, or any AP via USB-to-LAN with OpenPiso Shield, nftables, and Telegram/Cloudflare remote admin.',
     type: 'website',
   },
 };

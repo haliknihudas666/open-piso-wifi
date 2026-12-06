@@ -20,8 +20,8 @@ The web portal and administrative control interface for **OpenPisoWifi**, built 
 ### 📊 Admin Dashboard (`/admin` - Default PIN: `1234`)
 - **📈 Revenue Analytics**: Real-time stats on today's revenue, all-time earnings, active sessions, and recent sales logs.
 - **💰 Cash Box Management**: Tracks physical coins in the coin vault, logs collection history with notes, and offers a 1-click empty drawer action.
-- **🛠️ Interactive 40-Pin GPIO Selector**: Visual Raspberry Pi 40-pin header map in the Settings tab to easily assign COIN and INHIBIT pins, with safety conflict validation and instant hot-reloading.
-- **🩺 Hardware & Coin Debugger (`/admin` Hardware Tab)**: Live diagnostic console displaying slot status (Enabled / Blocked), current BCM pin mapping, live pulse log stream, quick Enable/Block/Clear actions, and JSON log export.
+- **🛠️ Interactive Multi-Board GPIO Selector**: Board-aware header map (`lib/board-pinouts.ts`) in Settings supporting **Raspberry Pi (40-pin)**, **Orange Pi One / PC / Lite (40-pin H3 with IRQ-capable `PA*`/`PG*` indicators)**, **Orange Pi Zero 3 / Zero 2 (26-pin H618)**, **Generic Linux SBC**, and **x86 Serial**, with safety conflict validation and instant hot-reloading.
+- **🩺 Hardware & Coin Debugger (`/admin` Hardware Tab)**: Live diagnostic console displaying detected board model, slot status (Enabled / Blocked), active pin mapping, live pulse log stream, quick Enable/Block/Clear actions, and JSON log export.
 - **⚙️ Dynamic Rates & Branding**: Configure minutes-per-peso rates, customizable time preset cards, announcement ticker banner, portal title, Admin PIN, and GPIO pins.
 - **🎫 Batch Voucher Generator**: Generate batches of prepaid voucher codes with custom durations and expiry days, search codes, filter by status, and open a clean printable voucher sheet.
 - **👥 Active Session Manager**: Monitor connected devices in real time with IP/MAC details, add bonus time (`+15m Bonus`), or instantly kick/disconnect.
@@ -29,9 +29,9 @@ The web portal and administrative control interface for **OpenPisoWifi**, built 
   - **VIP Whitelist**: Permanent internet bypass for admin/family devices.
   - **Blacklist**: Complete firewall blocking for abusive clients.
   - **Live DHCP Leases**: Instant view of all connected devices (Hostname, IP, MAC).
-- **📡 Router Wi-Fi & QoS Control**:
-  - Manage 2.4GHz & 5GHz Wi-Fi SSIDs, channels, and security directly from the UI.
-  - Global bandwidth speed limiter (Upload / Download Mbps) using OpenWrt traffic control (`tc-tiny`).
+- **📡 Dual-Mode Gateway, Wi-Fi & QoS Control**:
+  - Supports both **OpenWrt Router (`fw4_nftables`)** and **USB-to-LAN Universal Gateway (`local_linux`)** telemetry, interface selection (`LAN_IFACE` / `WAN_IFACE`), and `nftables` status.
+  - Manage 2.4GHz & 5GHz Wi-Fi SSIDs, channels, and security directly from the UI (in OpenWrt mode) plus global bandwidth limits (Upload / Download Mbps).
 - **🩺 System Health & Telemetry**: Live CPU load, RAM utilization, storage space, CPU temperature, and systemd service status monitor.
 - **⚡ Maintenance & Power Controls**: Remote Raspberry Pi reboot, OpenWrt router reboot, firewall auth table flush, and service restarts.
 - **🔄 1-Click System Update**: GitHub version comparison and automated update triggering from the dashboard.
@@ -44,7 +44,7 @@ The web portal and administrative control interface for **OpenPisoWifi**, built 
 - **UI Library**: [React 19](https://react.dev/)
 - **Language**: [TypeScript 5](https://www.typescriptlang.org/)
 - **Styling**: [Tailwind CSS 4](https://tailwindcss.com/)
-- **Database & ORM**: [Prisma 6](https://www.prisma.io/) with **SQLite in WAL mode** (minimizes SD-card wear and maximizes concurrency)
+- **Database & ORM**: [Prisma 6](https://www.prisma.io/) with **SQLite in WAL mode** — uses native Prisma query engine on x86_64/arm64 and automatically switches to Prisma's WASM query compiler + `@prisma/adapter-better-sqlite3` (`lib/prisma.ts`) on 32-bit ARM (`armv7l`, e.g., Orange Pi One)
 - **State & Polling**: [SWR 2.5](https://swr.vercel.app/)
 - **Icons**: [Lucide React](https://lucide.dev/)
 
@@ -52,13 +52,19 @@ The web portal and administrative control interface for **OpenPisoWifi**, built 
 
 ## ⚙️ Environment Variables (`.env`)
 
-Create or update `.env` in `pisowifi-portal`:
+Create or update `.env` in `portal`:
 
 ```env
 DATABASE_URL="file:./dev.db"
-PORTAL_IP="192.168.1.240"
-ROUTER_IP="192.168.1.1"
+PORTAL_DOMAIN="wifi.local"
+PORTAL_IP="10.0.0.1"      # 10.0.0.1 (USB-to-LAN) or 192.168.1.240 (OpenWrt)
+ROUTER_IP="10.0.0.1"      # 10.0.0.1 (USB-to-LAN) or 192.168.1.1 (OpenWrt)
+ROUTER_MODE="local_linux" # "local_linux" or "fw4_nftables"
+BOARD_PROFILE="orangepi_one"
+LAN_IFACE="enx00e04c680b6c"
+WAN_IFACE="end0"
 DAEMON_URL="http://127.0.0.1:4000"
+DAEMON_API_SECRET="replace-with-64-hex-secret"
 ADMIN_PIN="1234"
 ```
 
@@ -122,7 +128,7 @@ npm start
 | :--- | :--- | :--- |
 | `/api/admin/auth` | `POST` | Validates Admin PIN |
 | `/api/admin/stats` | `GET` | Returns today's sales, all-time revenue, active sessions count, and recent sales |
-| `/api/admin/settings` | `GET` / `POST` | Fetches/updates settings (rates, GPIO pins: `coin_gpio_pin`, `inhibit_gpio_pin`, timeout, branding) |
+| `/api/admin/settings` | `GET` / `POST` | Fetches/updates settings (rates, `board_profile`, GPIO pins, `router_mode`, `lan_iface`, `wan_iface`, timeout, branding) |
 | `/api/admin/hardware/debug` | `GET` / `POST` | Fetches live hardware telemetry, toggles slot inhibit state, or clears event logs |
 | `/api/admin/cash-box` | `GET` / `POST` | Retrieves cash box stats, logs physical collections, or empties vault balance |
 | `/api/admin/vouchers` | `GET` / `POST` / `DELETE`| Lists vouchers, batch-generates new codes, or deletes codes |

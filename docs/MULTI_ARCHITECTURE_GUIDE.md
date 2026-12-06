@@ -1,22 +1,22 @@
 # OpenPisoWiFi Multi-Architecture & Deployment Guide
 
-This guide details the three supported deployment builds for OpenPisoWiFi, the universal standalone Pi Gateway setup, and cloud admin hosting on Vercel or Cloudflare Pages.
+This guide details the three supported deployment builds for OpenPisoWiFi: OpenWrt Router Mode (Build 1), USB-to-LAN Universal Gateway Mode for Orange Pi / Raspberry Pi / Linux SBCs (Build 2), and ESP32 Wireless Coin Satellites (Build 3), plus remote access via Cloudflare Tunnel & Telegram Bot.
 
-> 🛠️ **Full Step-by-Step Hardware & Wiring Manual:** Looking for pinout charts, 10kΩ resistor wiring schematics, and verified Shopee parts? Check out the [Dedicated Build Guide](file:///docs/build-guide.html).
-> ☁️ **Cloud, Bots & Remote Fleet Guide:** Looking for step-by-step setup for Telegram Push Alerts, Supabase Cloud Sync, Vercel Dashboard, or Cloudflare Tunnel (CGNAT bypass)? Check out the [Cloud & Integrations Guide](file:///docs/CLOUD_AND_INTEGRATIONS_GUIDE.md).
+> 🛠️ **Full Step-by-Step Hardware & Wiring Manual:** Check out the [Dedicated Build Guide](https://openpisowifi.nicolei.games/build-guide) (source: [`landing/app/build-guide/page.tsx`](../landing/app/build-guide/page.tsx)).
+> ☁️ **Cloudflare Tunnel & Telegram Guide:** See [`docs/CLOUD_AND_INTEGRATIONS_GUIDE.md`](CLOUD_AND_INTEGRATIONS_GUIDE.md).
 
 ---
 
 ## 1. Architectural Builds Overview
 
-| Capability | Build 1: Pi + OpenWrt Router | Build 2: Universal Pi Gateway | Build 3: ESP32 + OpenWrt (No Pi) |
+| Capability | Build 1: SBC + OpenWrt Router | Build 2: USB-to-LAN Universal Gateway | Build 3: ESP32 Satellite + Router |
 |---|---|---|---|
-| **Internet Enforcement** | OpenWrt `nftables` / `fw4` over SSH | **Local Linux `nftables` kernel sets** | OpenWrt `nftables` via local agent |
-| **Captive Portal Host** | Raspberry Pi (Next.js :3000) | Raspberry Pi (Next.js :3000) | OpenWrt router (`uhttpd` / lightweight) |
-| **Coinslot Hardware** | Pi GPIO + ESP32 Satellites | Pi GPIO + ESP32 Satellites | ESP32 Satellites only |
-| **Wi-Fi Hardware** | OpenWrt-flashed router (e.g. Ruijie) | **Any AP, Any Brand** (AP/Bridge mode) | OpenWrt-flashed router |
-| **Local Admin Console** | Yes (`http://10.0.0.1:3000/admin`) | Yes (`http://10.0.0.1:3000/admin`) | Setup page only (Wi-Fi/Pins) |
-| **Cloud Admin** | Optional mirror & remote control | Optional mirror & remote control | **Primary fleet management** |
+| **Internet Enforcement** | OpenWrt `nftables` / `fw4` over SSH | **Local Linux `nftables` (`inet piso_portal`)** | `nftables` on OpenWrt or USB-to-LAN host |
+| **Captive Portal Host** | Raspberry Pi / Linux SBC (Next.js :3000) | **Orange Pi One / RPi / SBC** (Next.js :3000) | Host SBC or OpenWrt (`127.0.0.1:3000`) |
+| **Coinslot Hardware** | Direct SBC GPIO + ESP32 Satellites | Direct SBC GPIO (`libgpiod` / `gpiozero`) + ESP32 | Wireless ESP32 Satellites (`HMAC-SHA256`) |
+| **Wi-Fi Hardware** | OpenWrt-flashed router (e.g. Ruijie) | **Any AP, Any Brand** (AP/Bridge Mode, DHCP OFF) | OpenWrt or AP behind USB-to-LAN |
+| **Local Admin Console** | `http://192.168.1.240/admin` / `10.0.0.1/admin` | **`http://10.0.0.1/admin`** or WAN IP `/admin` | Host `/admin` dashboard |
+| **Remote Admin** | Built-in Cloudflare Tunnel + Telegram Bot | Built-in Cloudflare Tunnel + Telegram Bot | Built-in Cloudflare Tunnel + Telegram Bot |
 
 ### Verified Hardware Bill of Materials (BOM):
 * **ESP32 DevKit Board:** [Shopee (All Pins / International)](https://s.shopee.ph/3LRZNrLXF6) / [Shopee (Local PH)](https://s.shopee.ph/9zyTKJnBzQ)
@@ -28,37 +28,47 @@ This guide details the three supported deployment builds for OpenPisoWiFi, the u
 
 ---
 
-## 2. Build 2: Universal Pi Gateway Setup (Plug-and-Play)
+## 2. Build 2: USB-to-LAN Universal Gateway (Orange Pi One / RPi / SBC)
 
-Build 2 turns the Raspberry Pi into the central gateway and router itself. Any consumer Wi-Fi router or access point (TP-Link, Tenda, Asus, Ruijie, Mikrotik) can be plugged in without flashing OpenWrt, provided it is configured in **AP / Bridge Mode**.
+Build 2 turns an **Orange Pi One (Allwinner H3)**, **Orange Pi Zero 3 (H618)**, **Raspberry Pi**, or generic Armbian/Debian SBC into the complete router and captive gateway itself. Any consumer Wi-Fi router or access point (TP-Link, Tenda, Asus, Ruijie, Mercusys) works without flashing OpenWrt, provided it is set to **AP / Bridge Mode** with its own DHCP server turned OFF.
+
+> **OS Requirement:** Use a modern mainline Linux image such as **Armbian Debian 12 (Bookworm)** or **Armbian Debian 13 (Trixie)** (Linux `6.x` kernel, `GLIBC >= 2.35`). Legacy Ubuntu 16.04 / kernel `3.4` images lack `libgpiod`, `nftables`, and Node.js 20 compatibility.
 
 ### Physical Topology:
 ```
-ISP Modem/ONT ──[Ethernet]──▶ [Pi eth0: WAN, DHCP Client]
-                              [Pi Gateway: nftables NAT, dnsmasq DHCP/DNS, Portal :3000, Daemon :4000]
-                              [Pi eth1 (USB-to-LAN): Static 10.0.0.1/22] ──[Ethernet]──▶ Any Wi-Fi AP (Bridge Mode)
-                                                                                          └── Customer phones & ESP32s
+ISP Modem/ONT ──[Ethernet]──▶ [SBC Built-in NIC (end0 / eth0): WAN DHCP]
+                              [SBC Gateway: nftables inet piso_portal, dnsmasq, Portal :3000, Daemon :4000]
+                              [USB-to-LAN (enx... / eth1): Static 10.0.0.1/22] ──▶ Any Wi-Fi AP (AP/Bridge Mode, DHCP OFF)
+                                                                                  └── Customer phones & ESP32s (10.0.0.10 - 10.0.3.250)
 ```
 
-### Installation Steps on Raspberry Pi OS:
+### Multi-Board Default GPIO Pins (Matching Physical Pins 7 / 11 / 13):
+| Signal | Header Pin | Raspberry Pi (`rpi`) | Orange Pi One (`orangepi_one`, H3) | Orange Pi Zero 3 (`orangepi_zero3`, H618) | Notes |
+|---|---|---|---|---|---|
+| **COIN Pulse** | Pin 7 | BCM 4 | `PA6` (line 6) | `PC9` (line 73) | Connect via `10kΩ` inline resistor; H3 requires `PA*`/`PG*` for edge IRQ |
+| **INHIBIT Gate** | Pin 11 | BCM 17 | `PA1` (line 1) | `PC6` (line 70) | `HIGH` = locked, `LOW` = accepts coins |
+| **BUTTON** *(opt.)* | Pin 13 | BCM 27 | `PA0` (line 0) | `PC5` (line 69) | Momentary button to GND |
+| **GND** | Pin 6 / 9 | GND | GND | GND | Common ground with 12V coinslot PSU |
+
+### Installation (Recommended via `install.sh`):
 ```bash
-# 1. Run the automated gateway setup script
-sudo ./scripts/setup-pi-gateway.sh --wan-iface eth0 --lan-iface eth1
+curl -fsSL https://openpisowifi.nicolei.games/install.sh | sudo bash
+```
+Choose **Setup Type `2` (USB-to-LAN Universal)** -> confirm your auto-detected board profile -> select your WAN (`end0` / `eth0`) and USB-to-LAN (`enx...` / `eth1`) interfaces. `install.sh` automatically configures swap on `<1 GB` RAM boards, `@prisma/adapter-better-sqlite3` on 32-bit `armv7l`, `python3-libgpiod`, and invokes `setup-pi-gateway.sh` + `pisowifi-gateway.service`.
 
-# 2. Configure the daemon environment
-echo "ROUTER_MODE=local_linux" >> daemon/.env
-echo "LAN_IFACE=eth1" >> daemon/.env
-echo "WAN_IFACE=eth0" >> daemon/.env
-
-# 3. Restart services
-sudo systemctl restart pisowifi-daemon
-sudo systemctl restart pisowifi-portal
+### Manual / Standalone Gateway CLI:
+```bash
+sudo bash ./scripts/setup-pi-gateway.sh \
+  --wan-iface end0 \
+  --lan-iface enx00e04c680b6c \
+  --lan-ip 10.0.0.1 \
+  --portal-domain wifi.local
 ```
 
 ### Gateway Script Capabilities:
-* `sudo ./scripts/setup-pi-gateway.sh --status`: Inspect WAN/LAN IP routing, active authorized client count, and services.
+* `sudo ./scripts/setup-pi-gateway.sh --status`: Inspect WAN/LAN IP routing, active `nftables` sets, `dnsmasq` leases, and services.
 * `sudo ./scripts/setup-pi-gateway.sh --dry-run`: Preview all configuration changes without modifying the system.
-* `sudo ./scripts/setup-pi-gateway.sh --rollback`: Cleanly tear down nftables tables, remove dnsmasq configs, and restore default networking.
+* `sudo ./scripts/setup-pi-gateway.sh --rollback`: Cleanly tear down `nftables` rules, remove `dnsmasq` gateway configs, and restore default networking.
 
 ---
 
@@ -70,50 +80,27 @@ For kiosks operating with an ESP32 coinslot and an OpenWrt router, coin pulses a
 1. **Low Latency (10–25ms):** Direct HTTP/ubus calls between ESP32 and OpenWrt on the local subnet are near-instantaneous. Customers see their session active immediately upon dropping a coin.
 2. **Offline Survivability:** If the ISP modem goes down, customers can still insert coins and access internal local network portals, cached services, or offline hotspot menus.
 3. **Bandwidth Efficiency:** Zero cellular or broadband quota is consumed for real-time pulse debouncing.
-4. **Cloud Separation:** Supabase receives sales and telemetry asynchronously in the background. If internet drops, records are queued in local memory and synced upon recovery.
+4. **Offline-First Persistence:** Customer sessions, vouchers, and sales are stored locally in SQLite WAL (`portal/prisma/dev.db`) and work with 0% internet dependency.
 
 ---
 
-## 4. Cloud Fleet Admin Deployment
+## 4. Remote Admin via Cloudflare Tunnel & Telegram Bot
 
-The OpenPisoWiFi Cloud Admin can be hosted for free on either **Vercel** or **Cloudflare Pages**.
+OpenPisoWiFi requires **no external cloud database, no Vercel/Supabase hosting, and no port forwarding**:
 
-### Supabase Database Initialization:
-1. Open your **Supabase Dashboard** -> **SQL Editor**.
-2. Run the SQL schema from [`supabase/schema.sql`](file:///d:/Hudas/Documents/Repository/piso-wifi/supabase/schema.sql).
-3. Copy your **Project URL** and **Public Anon Key**.
+- **Built-In Cloudflare Tunnel (`cloudflared`)**: Managed straight from `/admin`, exposing only the Admin PIN login over HTTPS (`*.trycloudflare.com/admin` Quick Tunnel or custom Named Tunnel token) while returning `401 Unauthorized` on captive-portal and coin-slot routes.
+- **Telegram Bot Alerts & Controls**: Outbound long-polling works behind any CGNAT (`@BotFather` token + Admin Chat ID in `/admin`), pushing instant coin alerts, 12 AM EOD sales reports, and supporting `/tunnel`, `/sales`, `/slots`, `/emptybox`, `/wan`, and `/shield`.
 
-### Option A: Deploy to Vercel (Recommended)
-1. Push your repository to GitHub.
-2. Import the project into [Vercel](https://vercel.com):
-   * Root Directory: `portal`
-   * Framework Preset: **Next.js**
-   * Build Command: `prisma generate && next build`
-3. Add Environment Variables:
-   * `NEXT_PUBLIC_SUPABASE_URL`: `https://your-project.supabase.co`
-   * `NEXT_PUBLIC_SUPABASE_KEY`: `your-anon-key`
-4. Click **Deploy**.
-
-### Option B: Deploy to Cloudflare Pages
-1. Log in to the [Cloudflare Dashboard](https://dash.cloudflare.com) -> **Workers & Pages** -> **Create application** -> **Pages**.
-2. Connect your Git repository:
-   * Build output directory: `.next`
-   * Root directory: `portal`
-   * Build command: `npx prisma generate && npx @cloudflare/next-on-pages` (or standard Next.js preset)
-3. Set Environment Variables:
-   * `NODE_VERSION`: `20`
-   * `NEXT_PUBLIC_SUPABASE_URL`: `https://your-project.supabase.co`
-   * `NEXT_PUBLIC_SUPABASE_KEY`: `your-anon-key`
-4. Deploy site.
+See [`docs/CLOUD_AND_INTEGRATIONS_GUIDE.md`](CLOUD_AND_INTEGRATIONS_GUIDE.md) for the step-by-step setup.
 
 ---
 
 ## 5. Security & Authentication Model
 
 1. **ESP32 Satellite Security:**
-   * Satellite coinslots use a pre-shared token `SATELLITE_SECRET` in [`daemon/.env`](file:///d:/Hudas/Documents/Repository/piso-wifi/daemon/.env) and [`esp32-satellite.ino`](file:///d:/Hudas/Documents/Repository/piso-wifi/firmware/esp32-satellite/esp32-satellite.ino).
-   * External devices on customer Wi-Fi attempting to call `/api/coinslots/pulse` or `/enable` are blocked with `401 Unauthorized`.
+   * Satellite coinslots use a pre-shared token `SATELLITE_SECRET` configured in `daemon/.env` and [`firmware/esp32-satellite/esp32-satellite.ino`](../firmware/esp32-satellite/esp32-satellite.ino), with HMAC-SHA256 payload signing and NVS offline pulse buffering.
+   * External devices on customer Wi-Fi attempting to call `/api/coinslots/pulse` or `/enable` without valid auth are rejected (`401 Unauthorized`).
 2. **Simulator Guard:**
-   * `/api/coins/simulate` is disabled in production and restricted to `localhost`.
-3. **Row Level Security (RLS):**
-   * PostgreSQL tables in Supabase enforce `owner_id = auth.uid()` so kiosk owners can only view and manage their own fleet machines and customer records.
+   * `/api/coins/simulate` is disabled in production and restricted to authenticated loopback requests.
+3. **Admin & Proxy Boundary:**
+   * Next.js binds strictly to `127.0.0.1:3000` behind the daemon Port 80 HMAC proxy (`x-proxy-auth`), and admin logins verify `scrypt`-hashed PINs with `HttpOnly; SameSite=Strict` cookies.
