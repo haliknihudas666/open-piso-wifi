@@ -83,6 +83,22 @@ const EOD_CHECK_INTERVAL_MS = 30_000;
 const EOD_RETRY_DELAY_MS = 60_000;
 const EOD_MAX_RETRIES = 10;
 
+export interface TelegramBotCommand {
+  command: string;
+  description: string;
+}
+
+export const TELEGRAM_BOT_COMMANDS: readonly TelegramBotCommand[] = [
+  { command: 'sales', description: "View today's earnings & cash box" },
+  { command: 'eod', description: 'Generate End-of-Day sales report' },
+  { command: 'slots', description: 'Live status of ESP32 coin slots' },
+  { command: 'emptybox', description: 'Reset cash box counter after collecting' },
+  { command: 'wan', description: 'Check live internet connectivity status' },
+  { command: 'shield', description: 'Check OpenPiso Shield & security alerts' },
+  { command: 'tunnel', description: 'View or control Cloudflare Remote Admin Tunnel' },
+  { command: 'help', description: 'Show all remote commands' },
+];
+
 export function escapeTelegramMarkdown(text: string): string {
   return text.replace(/([_*`\[])/g, '\\$1');
 }
@@ -240,6 +256,7 @@ export class TelegramBotService {
   private tunnelController: TunnelControllerProvider | null = null;
   private pollAbortController: AbortController | null = null;
   private bootNotifTimer: ReturnType<typeof setTimeout> | null = null;
+  private menuSyncTimer: ReturnType<typeof setTimeout> | null = null;
   private tunnelNotifTimer: ReturnType<typeof setTimeout> | null = null;
   private eodMidnightTimer: ReturnType<typeof setTimeout> | null = null;
   private eodCheckInterval: ReturnType<typeof setInterval> | null = null;
@@ -396,6 +413,7 @@ export class TelegramBotService {
       `• *Status:* Active and ready\n\n` +
       `Type /help for remote commands.`;
 
+    this.registerBotCommandsWithRetry();
     this.sendBootNotificationWithRetry(message);
     if (this.eodReportEnabled) {
       this.startEodScheduler();
@@ -406,6 +424,64 @@ export class TelegramBotService {
       void this.notifyTunnelUrl(pending.url, pending.mode);
     }
     this.pollLoop();
+  }
+
+  /**
+   * Registers the native Telegram command menu (setMyCommands + setChatMenuButton)
+   * so commands appear in Telegram's Menu button and "/" autocomplete list.
+   */
+  public async registerBotCommands(): Promise<boolean> {
+    if (!this.token) return false;
+
+    try {
+      const setCommandsRes = await fetch(`https://api.telegram.org/bot${this.token}/setMyCommands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commands: TELEGRAM_BOT_COMMANDS }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!setCommandsRes.ok) return false;
+
+      const data = (await setCommandsRes.json().catch(() => ({}))) as { ok?: boolean };
+      if (data.ok === false) return false;
+
+      // Ensure the chat menu button displays the registered commands menu
+      try {
+        await fetch(`https://api.telegram.org/bot${this.token}/setChatMenuButton`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ menu_button: { type: 'commands' } }),
+          signal: AbortSignal.timeout(10000),
+        });
+      } catch (menuErr: any) {
+        console.warn('[TELEGRAM] Could not set chat menu button:', menuErr?.message || menuErr);
+      }
+
+      return true;
+    } catch (err: any) {
+      console.warn('[TELEGRAM] Failed to register bot commands:', err?.message || err);
+      return false;
+    }
+  }
+
+  private registerBotCommandsWithRetry(attempt = 1) {
+    if (this.menuSyncTimer) {
+      clearTimeout(this.menuSyncTimer);
+      this.menuSyncTimer = null;
+    }
+    if (!this.isPolling || !this.token) return;
+
+    void this.registerBotCommands().then((ok) => {
+      if (ok) {
+        console.log(`[TELEGRAM] ✅ Registered ${TELEGRAM_BOT_COMMANDS.length} Telegram bot menu commands (attempt ${attempt}).`);
+        return;
+      }
+      if (attempt < 12 && this.isPolling) {
+        this.menuSyncTimer = setTimeout(() => {
+          this.registerBotCommandsWithRetry(attempt + 1);
+        }, 5000);
+      }
+    });
   }
 
   private startEodScheduler() {
@@ -539,6 +615,10 @@ export class TelegramBotService {
     if (this.bootNotifTimer) {
       clearTimeout(this.bootNotifTimer);
       this.bootNotifTimer = null;
+    }
+    if (this.menuSyncTimer) {
+      clearTimeout(this.menuSyncTimer);
+      this.menuSyncTimer = null;
     }
     if (this.tunnelNotifTimer) {
       clearTimeout(this.tunnelNotifTimer);
@@ -989,14 +1069,14 @@ export class TelegramBotService {
   private async handleHelpCommand() {
     const msg =
       '🤖 *OpenPisoWiFi Remote Commands*\n\n' +
-      '• `/sales` — View today\'s total earnings & cash box\n' +
-      '• `/eod` — Generate End-of-Day sales report (`yesterday` or `YYYY-MM-DD`)\n' +
-      '• `/slots` — Live status of all ESP32 coin slots\n' +
-      '• `/emptybox` — Reset cash box counter after collecting\n' +
-      '• `/wan` — Check live internet connectivity status\n' +
-      '• `/shield` — Check OpenPiso Shield & security alerts\n' +
-      '• `/tunnel` — View or control Cloudflare Remote Admin Tunnel (`start|stop|restart`)\n' +
-      '• `/help` — Display this command menu';
+      '• /sales — View today\'s total earnings & cash box\n' +
+      '• /eod — Generate End-of-Day sales report (`yesterday` or `YYYY-MM-DD`)\n' +
+      '• /slots — Live status of all ESP32 coin slots\n' +
+      '• /emptybox — Reset cash box counter after collecting\n' +
+      '• /wan — Check live internet connectivity status\n' +
+      '• /shield — Check OpenPiso Shield & security alerts\n' +
+      '• /tunnel — View or control Cloudflare Remote Admin Tunnel (`start|stop|restart`)\n' +
+      '• /help — Display this command menu';
     await this.sendNotification(msg, { skipDedupe: true });
   }
 
