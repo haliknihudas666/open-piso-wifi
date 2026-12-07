@@ -15,6 +15,11 @@ interface ActiveSessionCardProps {
   isPaused?: boolean;
   isVip?: boolean;
   allowPauseTime?: boolean;
+  maxPauseMinutes?: number;
+  pauseLimitAction?: 'auto_resume' | 'expire';
+  pauseRemainingBudgetSeconds?: number | null;
+  pauseExpiresAt?: string | null;
+  canPauseNow?: boolean;
   onSessionExpired?: () => void;
   onStateChange?: () => void;
 }
@@ -26,12 +31,24 @@ export function ActiveSessionCard({
   isPaused = false,
   isVip = false,
   allowPauseTime = true,
+  maxPauseMinutes = 0,
+  pauseLimitAction = 'auto_resume',
+  pauseRemainingBudgetSeconds = null,
+  pauseExpiresAt = null,
+  canPauseNow = true,
   onSessionExpired,
   onStateChange,
 }: ActiveSessionCardProps) {
   const { t } = usePortalLanguage();
   const [remainingSeconds, setRemainingSeconds] = useState(initialRemainingSeconds);
+  const [pauseNowMs, setPauseNowMs] = useState<number>(() => Date.now());
   const [isProcessing, setIsProcessing] = useState(false);
+
+  const pauseDeadlineMs =
+    isPaused && pauseExpiresAt ? new Date(pauseExpiresAt).getTime() : Number.NaN;
+  const pauseCountdownSec = Number.isFinite(pauseDeadlineMs)
+    ? Math.max(0, Math.ceil((pauseDeadlineMs - pauseNowMs) / 1000))
+    : null;
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isTestingPing, setIsTestingPing] = useState(false);
   const [pingMs, setPingMs] = useState<number | null>(null);
@@ -72,6 +89,35 @@ export function ActiveSessionCard({
 
     return () => clearInterval(timer);
   }, [remainingSeconds, isPaused, isVip, onSessionExpired]);
+
+  useEffect(() => {
+    if (!isPaused || !pauseExpiresAt) return;
+
+    const deadlineMs = new Date(pauseExpiresAt).getTime();
+    if (!Number.isFinite(deadlineMs)) return;
+
+    let triggeredRefresh = false;
+
+    const tick = () => {
+      const now = Date.now();
+      setPauseNowMs(now);
+      if (now >= deadlineMs) {
+        clearInterval(timer);
+        if (!triggeredRefresh) {
+          triggeredRefresh = true;
+          if (onStateChange) onStateChange();
+        }
+      }
+    };
+
+    const immediate = setTimeout(tick, 0);
+    const timer = setInterval(tick, 1000);
+
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(timer);
+    };
+  }, [isPaused, pauseExpiresAt, onStateChange]);
 
   // Immediately signal Apple iOS / Android / Windows captive detection if active or VIP
   useEffect(() => {
@@ -152,6 +198,13 @@ export function ActiveSessionCard({
 
       const data = await res.json();
       if (!res.ok) {
+        if (
+          res.status === 410 ||
+          data.code === 'PAUSE_EXPIRED' ||
+          data.code === 'PAUSE_LIMIT_REACHED'
+        ) {
+          if (onStateChange) onStateChange();
+        }
         throw new Error(data.error || 'Failed to update time state');
       }
 
@@ -290,6 +343,35 @@ export function ActiveSessionCard({
             Internet is paused. Press resume below to continue browsing!
           </p>
         </div>
+
+        {pauseExpiresAt && pauseCountdownSec !== null && (
+          <div
+            className={`mb-3.5 p-3 rounded-xl border-2 border-black shadow-neo-sm text-black ${
+              pauseLimitAction === 'expire' && pauseCountdownSec < 300
+                ? 'bg-[#ff5f57]'
+                : 'bg-[#ffe17c]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-black">
+              <span className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>
+                  {pauseLimitAction === 'expire'
+                    ? t('pauseExpiresIn')
+                    : t('pauseAutoResumesIn')}
+                </span>
+              </span>
+              <span className="font-mono text-sm font-black">
+                {formatRemainingTime(pauseCountdownSec)}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] font-semibold leading-snug">
+              {pauseLimitAction === 'expire'
+                ? t('pauseExpireBanner')
+                : t('pauseAutoResumeBanner')}
+            </p>
+          </div>
+        )}
 
         {transferCode && (
           <div className="mb-3.5 p-3 rounded-xl bg-white dark:bg-[#1a231d] border-2 border-black shadow-neo-sm">
@@ -466,17 +548,48 @@ export function ActiveSessionCard({
         </Button>
 
         {allowPauseTime && remainingSeconds > 15 && (
-          <Button
-            onClick={() => handlePauseResume('pause')}
-            disabled={isProcessing}
-            isLoading={isProcessing}
-            variant="outline"
-            size="sm"
-            className="w-full gap-1.5"
-          >
-            <Pause className="w-3.5 h-3.5" />
-            <span>{t('pauseTime')}</span>
-          </Button>
+          maxPauseMinutes > 0 && !canPauseNow ? (
+            <div className="space-y-1">
+              <Button
+                disabled
+                variant="outline"
+                size="sm"
+                className="w-full gap-1.5 opacity-60 cursor-not-allowed"
+              >
+                <Pause className="w-3.5 h-3.5" />
+                <span>{t('pauseLimitUsed')}</span>
+              </Button>
+              <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 text-center">
+                {t('pauseLimitResetHint')}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <Button
+                onClick={() => handlePauseResume('pause')}
+                disabled={isProcessing}
+                isLoading={isProcessing}
+                variant="outline"
+                size="sm"
+                className="w-full gap-1.5"
+              >
+                <Pause className="w-3.5 h-3.5" />
+                <span>{t('pauseTime')}</span>
+              </Button>
+              {maxPauseMinutes > 0 && pauseRemainingBudgetSeconds !== null && (
+                <p className="text-[11px] font-semibold text-neutral-600 dark:text-[#b7c6c2] text-center">
+                  {t('pauseAllowanceLeft')}{' '}
+                  <span className="font-mono font-black text-black dark:text-[#ffe17c]">
+                    {formatRemainingTime(pauseRemainingBudgetSeconds)}
+                  </span>{' '}
+                  •{' '}
+                  {pauseLimitAction === 'expire'
+                    ? t('pauseExpireHint')
+                    : t('pauseAutoResumeHint')}
+                </p>
+              )}
+            </div>
+          )
         )}
 
         <div className="flex items-center gap-2 text-xs font-bold text-black dark:text-[#4ade80]">

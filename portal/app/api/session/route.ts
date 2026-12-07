@@ -6,6 +6,11 @@ import { setDaemonWhitelist, authorizeClientMac } from '@/lib/daemon';
 import { isPromoActive, DEFAULT_PROMO_TIERS, DEFAULT_RATE_TIERS, RateTier } from '@/lib/rates';
 import { getLoyaltyStatus, normalizeSessionCode } from '@/lib/loyalty';
 import { generateSecureTransferCode } from '@/lib/secure-codes';
+import {
+  computePauseMetrics,
+  parsePausePolicyFromMap,
+  PausePolicy,
+} from '@/lib/pause-policy-core';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,10 +37,17 @@ export async function GET(request: NextRequest) {
   let showCoinSimulator = false;
   let ratesConfig: RateTier[] = DEFAULT_RATE_TIERS;
   let minutesPerPeso = 10;
+  let pausePolicy: PausePolicy = {
+    allowPauseTime: true,
+    maxPauseMinutes: 0,
+    maxPauseSeconds: 0,
+    pauseLimitAction: 'auto_resume',
+  };
 
   try {
     const settings = await prisma.setting.findMany();
     const map = new Map(settings.map((s) => [s.key, s.value]));
+    pausePolicy = parsePausePolicyFromMap(map);
 
     if (map.has('portal_title')) portalTitle = map.get('portal_title')!;
     if (map.has('banner_message')) bannerMessage = map.get('banner_message')!;
@@ -160,6 +172,10 @@ export async function GET(request: NextRequest) {
   // Disabled auto-disclosure of candidateTransfer via DHCP hostname / IP collision to prevent session theft.
   const candidateTransfer = null;
 
+  const pauseMetrics = authStatus.session
+    ? computePauseMetrics(authStatus.session, pausePolicy, new Date())
+    : null;
+
   const response = NextResponse.json({
     ip,
     macAddress: authStatus.macAddress,
@@ -181,6 +197,18 @@ export async function GET(request: NextRequest) {
     announcement,
     portalTheme,
     allowPauseTime,
+    maxPauseMinutes: pausePolicy.maxPauseMinutes,
+    pauseLimitAction: pausePolicy.pauseLimitAction,
+    pauseUsedSeconds: pauseMetrics?.pauseUsedSeconds ?? 0,
+    pauseRemainingBudgetSeconds: pauseMetrics
+      ? pauseMetrics.remainingPauseBudgetSeconds
+      : pausePolicy.maxPauseSeconds > 0
+      ? pausePolicy.maxPauseSeconds
+      : null,
+    pauseExpiresAt: pauseMetrics?.pauseExpiresAt
+      ? pauseMetrics.pauseExpiresAt.toISOString()
+      : null,
+    canPauseNow: pauseMetrics ? pauseMetrics.canPauseNow : allowPauseTime,
     freeTrialEnabled,
     freeTrialMinutes,
     eligibleForFreeTrial,

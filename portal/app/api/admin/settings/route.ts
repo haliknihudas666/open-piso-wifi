@@ -13,6 +13,7 @@ import {
   isBlankOrMaskedSecret,
 } from "@/lib/admin-auth";
 import { normalizeBoardProfile } from "@/lib/board-pinouts";
+import { parseMaxPauseMinutes, parsePauseLimitAction } from "@/lib/pause-policy-core";
 
 function parsePinNumber(raw: unknown, fallback: number): number {
   if (raw === undefined || raw === null || raw === "") return fallback;
@@ -54,6 +55,8 @@ export async function GET(request: NextRequest) {
       custom_down_mbps: settingsMap.custom_down_mbps || "25",
       custom_up_mbps: settingsMap.custom_up_mbps || "10",
       allow_pause_time: settingsMap.allow_pause_time || "true",
+      max_pause_minutes: settingsMap.max_pause_minutes || "0",
+      pause_limit_action: settingsMap.pause_limit_action || "auto_resume",
       auto_pause_on_disconnect: settingsMap.auto_pause_on_disconnect || "true",
       auto_pause_grace_seconds: settingsMap.auto_pause_grace_seconds || "60",
       auto_resume_on_reconnect: settingsMap.auto_resume_on_reconnect || "true",
@@ -139,6 +142,8 @@ export async function POST(request: NextRequest) {
       "custom_down_mbps",
       "custom_up_mbps",
       "allow_pause_time",
+      "max_pause_minutes",
+      "pause_limit_action",
       "auto_pause_on_disconnect",
       "auto_pause_grace_seconds",
       "auto_resume_on_reconnect",
@@ -192,10 +197,16 @@ export async function POST(request: NextRequest) {
 
     for (const key of nonSecretKeys) {
       if (body[key] !== undefined) {
+        let value = String(body[key]);
+        if (key === "max_pause_minutes") {
+          value = String(parseMaxPauseMinutes(body[key]));
+        } else if (key === "pause_limit_action") {
+          value = parsePauseLimitAction(body[key]);
+        }
         await prisma.setting.upsert({
           where: { key },
-          update: { value: String(body[key]) },
-          create: { key, value: String(body[key]) },
+          update: { value },
+          create: { key, value },
         });
       }
     }

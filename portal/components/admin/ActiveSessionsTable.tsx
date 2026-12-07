@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import useSWR from 'swr';
 import {
   Users,
@@ -41,6 +41,9 @@ export interface ActiveSessionItem {
   amountPaid: number;
   isActive: boolean;
   isPaused?: boolean;
+  pauseExpiresAt?: string | null;
+  pauseLimitAction?: 'auto_resume' | 'expire';
+  pauseRemainingBudgetSeconds?: number | null;
   type: string;
   remainingSeconds: number;
 }
@@ -70,6 +73,26 @@ export function ActiveSessionsTable({ sessions, onSessionsUpdated }: ActiveSessi
   const [customTimeModal, setCustomTimeModal] = useState<{ open: boolean; mac: string; sessionId?: string; name: string } | null>(null);
   const [customMinutes, setCustomMinutes] = useState('30');
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  const hasTimedPause = useMemo(
+    () => sessions.some((s) => Boolean(s.isPaused && s.pauseExpiresAt)),
+    [sessions]
+  );
+
+  useEffect(() => {
+    if (!hasTimedPause) return;
+    const immediate = setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(timer);
+    };
+  }, [hasTimedPause]);
 
   // Maps for rapid lookup
   const sessionsMap = useMemo(() => {
@@ -102,6 +125,9 @@ export function ActiveSessionsTable({ sessions, onSessionsUpdated }: ActiveSessi
       durationMinutes: number;
       remainingSeconds: number;
       isPaused: boolean;
+      pauseExpiresAt?: string | null;
+      pauseLimitAction?: 'auto_resume' | 'expire';
+      pauseRemainingBudgetSeconds?: number | null;
       isActive: boolean;
       isWhitelisted: boolean;
       isFreeloader: boolean;
@@ -129,6 +155,9 @@ export function ActiveSessionsTable({ sessions, onSessionsUpdated }: ActiveSessi
         durationMinutes: s.durationMinutes || 0,
         remainingSeconds: s.remainingSeconds,
         isPaused: Boolean(s.isPaused),
+        pauseExpiresAt: s.pauseExpiresAt ?? null,
+        pauseLimitAction: s.pauseLimitAction ?? 'auto_resume',
+        pauseRemainingBudgetSeconds: s.pauseRemainingBudgetSeconds ?? null,
         isActive: Boolean(s.isActive && !s.isPaused),
         isWhitelisted: isVip,
         isFreeloader: false,
@@ -576,10 +605,31 @@ export function ActiveSessionsTable({ sessions, onSessionsUpdated }: ActiveSessi
                             </span>
                           </div>
                           {row.isPaused ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-[#ffe17c] text-black border border-black shadow-neo-sm">
-                              <Pause className="w-2.5 h-2.5" />
-                              Paused
-                            </span>
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-[#ffe17c] text-black border border-black shadow-neo-sm">
+                                <Pause className="w-2.5 h-2.5" />
+                                Paused
+                              </span>
+                              {row.pauseExpiresAt && (() => {
+                                const leftSec = Math.max(
+                                  0,
+                                  Math.ceil((new Date(row.pauseExpiresAt).getTime() - nowMs) / 1000)
+                                );
+                                return (
+                                  <div
+                                    className={`text-[10px] font-mono font-black ${
+                                      row.pauseLimitAction === 'expire'
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-amber-700 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {row.pauseLimitAction === 'expire'
+                                      ? `Forfeits in ${formatRemainingTime(leftSec)}`
+                                      : `Auto-resumes in ${formatRemainingTime(leftSec)}`}
+                                  </div>
+                                );
+                              })()}
+                            </div>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-[#4ade80] text-black border border-black shadow-neo-sm">
                               <span className="w-1.5 h-1.5 rounded-full bg-black animate-pulse" />

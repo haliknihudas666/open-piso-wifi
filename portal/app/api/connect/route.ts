@@ -20,6 +20,11 @@ import { getActiveLock, isClientLockHolder, releaseCoinLock } from '@/lib/coin-l
 import { processLoyaltyCredit, normalizeSessionCode } from '@/lib/loyalty';
 import { generateSecureTransferCode } from '@/lib/secure-codes';
 import {
+  computeResumePauseUsedSeconds,
+  loadPausePolicy,
+  settlePausedSessionInDb,
+} from '@/lib/pause-policy';
+import {
   VOUCHER_ATTEMPT_POLICY,
   checkRateLimit,
   clearRateLimit,
@@ -187,9 +192,43 @@ export async function POST(request: NextRequest) {
 
         if (activeTransferSession) {
           const oldMac = activeTransferSession.macAddress;
-          const remainingSecs = activeTransferSession.isPaused
-            ? activeTransferSession.pausedRemainingSeconds
-            : Math.max(0, Math.floor((activeTransferSession.endTime.getTime() - now.getTime()) / 1000));
+          let transferredSession = activeTransferSession;
+          let transferredPauseUsedSeconds = activeTransferSession.pauseUsedSeconds ?? 0;
+          let remainingSecs = Math.max(
+            0,
+            Math.floor((activeTransferSession.endTime.getTime() - now.getTime()) / 1000)
+          );
+
+          if (activeTransferSession.isPaused) {
+            const pausePolicy = await loadPausePolicy();
+            const settlement = await settlePausedSessionInDb(
+              activeTransferSession,
+              pausePolicy,
+              now,
+              { syncRouter: false }
+            );
+
+            if (settlement.outcome === 'expired') {
+              recordRateLimitFailure('voucher_ip', clientIp, VOUCHER_ATTEMPT_POLICY);
+              recordRateLimitFailure('voucher_mac', macAddress.toLowerCase(), VOUCHER_ATTEMPT_POLICY);
+              return NextResponse.json(
+                { error: 'The session associated with this transfer code has already expired.' },
+                { status: 400 }
+              );
+            }
+
+            if (settlement.outcome === 'auto_resumed') {
+              transferredSession = settlement.session;
+              transferredPauseUsedSeconds = settlement.session.pauseUsedSeconds ?? 0;
+              remainingSecs = settlement.remainingSeconds;
+            } else {
+              transferredPauseUsedSeconds = computeResumePauseUsedSeconds(
+                activeTransferSession,
+                now
+              );
+              remainingSecs = activeTransferSession.pausedRemainingSeconds;
+            }
+          }
 
           if (remainingSecs <= 0) {
             recordRateLimitFailure('voucher_ip', clientIp, VOUCHER_ATTEMPT_POLICY);
@@ -226,9 +265,9 @@ export async function POST(request: NextRequest) {
           const userAgent = request.headers.get('user-agent');
           const deviceName = getFriendlyDeviceName(userAgent);
 
-          // Migrate session in database to the new device
+          // Migrate session in database to the new device (preserving cumulative pause budget)
           const updatedSession = await prisma.session.update({
-            where: { id: activeTransferSession.id },
+            where: { id: transferredSession.id },
             data: {
               macAddress,
               ipAddress: clientIp,
@@ -236,7 +275,9 @@ export async function POST(request: NextRequest) {
               startTime: now,
               endTime: newEndTime,
               pausedRemainingSeconds: 0,
-              deviceName: deviceName || activeTransferSession.deviceName,
+              pausedAt: null,
+              pauseUsedSeconds: transferredPauseUsedSeconds,
+              deviceName: deviceName || transferredSession.deviceName,
             },
           });
 
@@ -479,47 +520,65 @@ export async function POST(request: NextRequest) {
     let sessionEndTime: Date;
     let sessionToken: string;
 
-    if (existingSession) {
-      const oldMac = existingSession.macAddress;
-      sessionToken = existingSession.sessionToken || (await generateUniqueSessionToken());
+    // Settle any paused session BEFORE applying new time so expired/forfeited paused time is never added
+    let effectiveExistingSession = existingSession;
+    if (effectiveExistingSession?.isPaused) {
+      const pausePolicy = await loadPausePolicy();
+      const settlement = await settlePausedSessionInDb(effectiveExistingSession, pausePolicy, now, {
+        syncRouter: false,
+      });
+      if (settlement.outcome === 'expired') {
+        effectiveExistingSession = null;
+      } else {
+        effectiveExistingSession = settlement.session;
+      }
+    }
 
-      if (existingSession.isPaused) {
-        const currentPausedSeconds = existingSession.pausedRemainingSeconds || 0;
+    if (effectiveExistingSession) {
+      const oldMac = effectiveExistingSession.macAddress;
+      sessionToken = effectiveExistingSession.sessionToken || (await generateUniqueSessionToken());
+
+      if (effectiveExistingSession.isPaused) {
+        const currentPausedSeconds = effectiveExistingSession.pausedRemainingSeconds || 0;
         const totalRemainingSeconds = currentPausedSeconds + durationMinutes * 60;
         sessionStartTime = now;
         sessionEndTime = new Date(now.getTime() + totalRemainingSeconds * 1000);
 
         await prisma.session.update({
-          where: { id: existingSession.id },
+          where: { id: effectiveExistingSession.id },
           data: {
             isPaused: false,
             pausedRemainingSeconds: 0,
+            pausedAt: null,
+            pauseUsedSeconds: 0,
             startTime: now,
             endTime: sessionEndTime,
-            durationMinutes: existingSession.durationMinutes + durationMinutes,
-            amountPaid: existingSession.amountPaid + amountPaid,
+            durationMinutes: effectiveExistingSession.durationMinutes + durationMinutes,
+            amountPaid: effectiveExistingSession.amountPaid + amountPaid,
             sessionToken,
             transferCode,
             ipAddress: clientIp,
             macAddress,
-            deviceName: deviceName || existingSession.deviceName,
+            deviceName: deviceName || effectiveExistingSession.deviceName,
           },
         });
       } else {
-        sessionStartTime = existingSession.startTime;
-        sessionEndTime = new Date(existingSession.endTime.getTime() + durationMinutes * 60 * 1000);
+        sessionStartTime = effectiveExistingSession.startTime;
+        sessionEndTime = new Date(effectiveExistingSession.endTime.getTime() + durationMinutes * 60 * 1000);
 
         await prisma.session.update({
-          where: { id: existingSession.id },
+          where: { id: effectiveExistingSession.id },
           data: {
             endTime: sessionEndTime,
-            durationMinutes: existingSession.durationMinutes + durationMinutes,
-            amountPaid: existingSession.amountPaid + amountPaid,
+            pausedAt: null,
+            pauseUsedSeconds: 0,
+            durationMinutes: effectiveExistingSession.durationMinutes + durationMinutes,
+            amountPaid: effectiveExistingSession.amountPaid + amountPaid,
             sessionToken,
             transferCode,
             ipAddress: clientIp,
             macAddress,
-            deviceName: deviceName || existingSession.deviceName,
+            deviceName: deviceName || effectiveExistingSession.deviceName,
           },
         });
       }
@@ -551,6 +610,8 @@ export async function POST(request: NextRequest) {
             isActive: true,
             isPaused: false,
             pausedRemainingSeconds: 0,
+            pausedAt: null,
+            pauseUsedSeconds: 0,
             startTime: sessionStartTime,
             endTime: sessionEndTime,
             durationMinutes,
@@ -580,6 +641,8 @@ export async function POST(request: NextRequest) {
             durationMinutes,
             amountPaid,
             isActive: true,
+            pausedAt: null,
+            pauseUsedSeconds: 0,
             type: paymentType,
           },
         });

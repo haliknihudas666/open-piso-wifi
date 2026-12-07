@@ -15,6 +15,8 @@ async function main() {
   const initialPin = process.env.ADMIN_PIN || '1234';
   const initialSettings = [
     { key: 'minutes_per_peso', value: '10' },
+    { key: 'max_pause_minutes', value: '0' },
+    { key: 'pause_limit_action', value: 'auto_resume' },
     { key: 'portal_title', value: 'OpenPisoWiFi' },
     { key: 'admin_pin', value: hashPin(initialPin) },
     { key: 'show_coin_simulator', value: 'false' },

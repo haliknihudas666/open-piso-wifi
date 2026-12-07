@@ -38,6 +38,8 @@ model Session {
   isActive               Boolean   @default(true)
   isPaused               Boolean   @default(false)
   pausedRemainingSeconds Int       @default(0)
+  pausedAt               DateTime?
+  pauseUsedSeconds       Int       @default(0)
   type                   String    @default("COIN") // "COIN" | "VOUCHER" | "FREE_TRIAL"
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt

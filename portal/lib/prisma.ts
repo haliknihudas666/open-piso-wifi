@@ -163,6 +163,14 @@ async function ensureSchemaColumns() {
         await prisma.$queryRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "Session_transferCode_key" ON "Session"("transferCode");`).catch(() => {});
         await prisma.$queryRawUnsafe(`CREATE INDEX IF NOT EXISTS "Session_transferCode_idx" ON "Session"("transferCode");`).catch(() => {});
       }
+
+      if (!columnNames.has('pausedAt')) {
+        await prisma.$queryRawUnsafe(`ALTER TABLE "Session" ADD COLUMN "pausedAt" DATETIME;`).catch(() => {});
+      }
+
+      if (!columnNames.has('pauseUsedSeconds')) {
+        await prisma.$queryRawUnsafe(`ALTER TABLE "Session" ADD COLUMN "pauseUsedSeconds" INTEGER NOT NULL DEFAULT 0;`).catch(() => {});
+      }
     }
 
     const voucherTableInfo = (await prisma.$queryRawUnsafe(

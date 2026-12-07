@@ -31,6 +31,7 @@ import { Badge } from '@/components/ui/Badge';
 import { DEFAULT_RATE_TIERS, RateTier } from '@/lib/rates';
 import { formatDuration } from '@/lib/utils';
 import { GpioPinSelector } from '@/components/admin/GpioPinSelector';
+import { MAX_PAUSE_MINUTES_CAP, PRESET_MAX_PAUSE_OPTIONS } from '@/lib/pause-policy-core';
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
 
@@ -54,6 +55,8 @@ interface RatesConfigCardProps {
     custom_down_mbps?: string;
     custom_up_mbps?: string;
     allow_pause_time?: string;
+    max_pause_minutes?: string;
+    pause_limit_action?: string;
     auto_pause_on_disconnect?: string;
     auto_pause_grace_seconds?: string;
     auto_resume_on_reconnect?: string;
@@ -81,6 +84,13 @@ export function RatesConfigCard({ initialSettings, onSaveSuccess, onNavigateTab 
     return !PRESET_TRIAL_OPTIONS.includes(currentMin);
   });
 
+  const [isCustomMaxPause, setIsCustomMaxPause] = useState<boolean>(() => {
+    const currentMax = String(initialSettings.max_pause_minutes || '0');
+    return !PRESET_MAX_PAUSE_OPTIONS.includes(
+      currentMax as (typeof PRESET_MAX_PAUSE_OPTIONS)[number]
+    );
+  });
+
   const [formData, setFormData] = useState({
     minutes_per_peso: initialSettings.minutes_per_peso || '10',
     portal_title: initialSettings.portal_title || 'OpenPisoWifi',
@@ -97,6 +107,8 @@ export function RatesConfigCard({ initialSettings, onSaveSuccess, onNavigateTab 
     custom_down_mbps: initialSettings.custom_down_mbps || '25',
     custom_up_mbps: initialSettings.custom_up_mbps || '10',
     allow_pause_time: initialSettings.allow_pause_time || 'true',
+    max_pause_minutes: initialSettings.max_pause_minutes || '0',
+    pause_limit_action: initialSettings.pause_limit_action || 'auto_resume',
     auto_pause_on_disconnect: initialSettings.auto_pause_on_disconnect || 'true',
     auto_pause_grace_seconds: initialSettings.auto_pause_grace_seconds || '60',
     auto_resume_on_reconnect: initialSettings.auto_resume_on_reconnect || 'true',
@@ -408,21 +420,88 @@ export function RatesConfigCard({ initialSettings, onSaveSuccess, onNavigateTab 
 
             {/* Auto-Pause on Disconnect Toggle */}
             {formData.allow_pause_time === 'true' && (
-              <div>
-                <label className="block text-xs font-extrabold text-black dark:text-white mb-1 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-black dark:text-[#ffe17c]" />
-                  Auto-Pause on Disconnect
-                </label>
-                <select
-                  value={formData.auto_pause_on_disconnect}
-                  onChange={(e) => setFormData({ ...formData, auto_pause_on_disconnect: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] text-xs text-black dark:text-white font-bold focus:outline-none focus:bg-[#fffde6] shadow-neo-sm"
-                >
-                  <option value="true">Enabled (Auto-freeze time when Wi-Fi disconnects)</option>
-                  <option value="false">Disabled (Only pause if user clicks Pause on Portal)</option>
-                </select>
-                <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">Freezes session when phone walks away from Wi-Fi range</p>
-              </div>
+              <>
+                <div>
+                  <label className="block text-xs font-extrabold text-black dark:text-white mb-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-black dark:text-[#ffe17c]" />
+                    Maximum Pause Duration (Per Session)
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      value={isCustomMaxPause ? 'custom' : formData.max_pause_minutes}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'custom') {
+                          setIsCustomMaxPause(true);
+                          if (formData.max_pause_minutes === '0') {
+                            setFormData({ ...formData, max_pause_minutes: '60' });
+                          }
+                        } else {
+                          setIsCustomMaxPause(false);
+                          setFormData({ ...formData, max_pause_minutes: val });
+                        }
+                      }}
+                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] text-xs text-black dark:text-white font-bold focus:outline-none focus:bg-[#fffde6] shadow-neo-sm"
+                    >
+                      <option value="0">Unlimited (No Pause Limit)</option>
+                      <option value="15">15 Minutes</option>
+                      <option value="30">30 Minutes</option>
+                      <option value="60">1 Hour (Recommended)</option>
+                      <option value="120">2 Hours</option>
+                      <option value="240">4 Hours</option>
+                      <option value="360">6 Hours</option>
+                      <option value="720">12 Hours</option>
+                      <option value="1440">24 Hours (1 Day)</option>
+                      <option value="custom">Custom Minutes...</option>
+                    </select>
+                    {isCustomMaxPause && (
+                      <Input
+                        type="number"
+                        min={1}
+                        max={MAX_PAUSE_MINUTES_CAP}
+                        value={formData.max_pause_minutes}
+                        onChange={(e) => setFormData({ ...formData, max_pause_minutes: e.target.value })}
+                        placeholder="e.g. 90"
+                        className="w-24 h-10"
+                      />
+                    )}
+                  </div>
+                  <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">Cumulative pause budget per session; resets on new purchase</p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-black dark:text-white mb-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-black dark:text-[#ffe17c]" />
+                    When Pause Limit Reached
+                  </label>
+                  <select
+                    value={formData.pause_limit_action}
+                    onChange={(e) => setFormData({ ...formData, pause_limit_action: e.target.value })}
+                    disabled={formData.max_pause_minutes === '0'}
+                    className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] text-xs text-black dark:text-white font-bold focus:outline-none focus:bg-[#fffde6] shadow-neo-sm disabled:opacity-50"
+                  >
+                    <option value="auto_resume">Auto-Resume Countdown (Recommended)</option>
+                    <option value="expire">Expire &amp; Forfeit Remaining Time</option>
+                  </select>
+                  <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">Action once cumulative pause time runs out</p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-black dark:text-white mb-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-black dark:text-[#ffe17c]" />
+                    Auto-Pause on Disconnect
+                  </label>
+                  <select
+                    value={formData.auto_pause_on_disconnect}
+                    onChange={(e) => setFormData({ ...formData, auto_pause_on_disconnect: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1c241f] border-2 border-black dark:border-[#4a6052] text-xs text-black dark:text-white font-bold focus:outline-none focus:bg-[#fffde6] shadow-neo-sm"
+                  >
+                    <option value="true">Enabled (Auto-freeze time when Wi-Fi disconnects)</option>
+                    <option value="false">Disabled (Only pause if user clicks Pause on Portal)</option>
+                  </select>
+                  <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">Freezes session when phone walks away from Wi-Fi range</p>
+                </div>
+              </>
             )}
 
             {/* Disconnect Grace Period & Auto-Resume */}

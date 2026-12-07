@@ -46,7 +46,12 @@ export async function POST(request: NextRequest) {
         // 2. Mark all active sessions in DB as inactive
         await prisma.session.updateMany({
           where: { isActive: true },
-          data: { isActive: false },
+          data: {
+            isActive: false,
+            isPaused: false,
+            pausedRemainingSeconds: 0,
+            pausedAt: null,
+          },
         });
 
         return NextResponse.json({ success: true, message: 'All active sessions and firewall authorizations flushed' });

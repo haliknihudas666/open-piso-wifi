@@ -4,6 +4,11 @@ import { authorizeClientMac, deauthorizeClientMac, getRouterDhcpLeases, setDaemo
 import { normalizeMac } from '@/lib/arp';
 import { requireAdmin } from '@/lib/admin-auth';
 import { generateSecureTransferCode } from '@/lib/secure-codes';
+import {
+  computePauseMetrics,
+  loadPausePolicy,
+  settlePausedSessionInDb,
+} from '@/lib/pause-policy';
 import crypto from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
@@ -16,16 +21,34 @@ export async function GET(request: NextRequest) {
 
   try {
     const now = new Date();
-    const sessions = await prisma.session.findMany({
-      where: {
-        isActive: true,
-        OR: [
-          { endTime: { gt: now } },
-          { isPaused: true },
-        ],
-      },
-      orderBy: { endTime: 'desc' },
-    });
+    const [sessions, pausePolicy] = await Promise.all([
+      prisma.session.findMany({
+        where: {
+          isActive: true,
+          OR: [
+            { endTime: { gt: now } },
+            { isPaused: true },
+          ],
+        },
+        orderBy: { endTime: 'desc' },
+      }),
+      loadPausePolicy(),
+    ]);
+
+    const settledSessions: typeof sessions = [];
+    for (const s of sessions) {
+      if (s.isPaused) {
+        const settlement = await settlePausedSessionInDb(s, pausePolicy, now, {
+          syncRouter: true,
+        });
+        if (settlement.outcome === 'expired') {
+          continue;
+        }
+        settledSessions.push(settlement.session);
+      } else {
+        settledSessions.push(s);
+      }
+    }
 
     let leases: Array<{ mac: string; ip: string; hostname?: string }> = [];
     try {
@@ -36,7 +59,7 @@ export async function GET(request: NextRequest) {
     const ruleMap = new Map(deviceRules.map((d) => [d.macAddress.toLowerCase(), d]));
     const leaseMap = new Map(leases.map((l) => [l.mac.toLowerCase(), l]));
 
-    const enrichedSessions = sessions.map((s) => {
+    const enrichedSessions = settledSessions.map((s) => {
       const macLower = s.macAddress.toLowerCase();
       const rule = ruleMap.get(macLower);
       const lease = leaseMap.get(macLower);
@@ -48,12 +71,21 @@ export async function GET(request: NextRequest) {
         finalDeviceName = lease.hostname;
       }
 
+      const pauseMetrics = computePauseMetrics(s, pausePolicy, now);
+
       return {
         ...s,
         deviceName: finalDeviceName || 'Wi-Fi Client',
         remainingSeconds: s.isPaused
           ? s.pausedRemainingSeconds
           : Math.max(0, Math.floor((s.endTime.getTime() - now.getTime()) / 1000)),
+        pauseUsedSeconds: pauseMetrics.pauseUsedSeconds,
+        pauseRemainingBudgetSeconds: pauseMetrics.remainingPauseBudgetSeconds,
+        pauseExpiresAt: pauseMetrics.pauseExpiresAt
+          ? pauseMetrics.pauseExpiresAt.toISOString()
+          : null,
+        pauseLimitAction: pauseMetrics.pauseLimitAction,
+        maxPauseMinutes: pausePolicy.maxPauseMinutes,
       };
     });
 
@@ -93,6 +125,9 @@ export async function POST(request: NextRequest) {
           where: { id: session.id },
           data: {
             isActive: false,
+            isPaused: false,
+            pausedRemainingSeconds: 0,
+            pausedAt: null,
             endTime: new Date(),
           },
         });
@@ -101,6 +136,9 @@ export async function POST(request: NextRequest) {
           where: { macAddress: targetMac, isActive: true },
           data: {
             isActive: false,
+            isPaused: false,
+            pausedRemainingSeconds: 0,
+            pausedAt: null,
             endTime: new Date(),
           },
         });
@@ -119,16 +157,34 @@ export async function POST(request: NextRequest) {
       const minutesToAdd = Number(additionalMinutes) || 15;
 
       if (session) {
-        const currentEnd = new Date(Math.max(Date.now(), session.endTime.getTime()));
-        const newEndTime = new Date(currentEnd.getTime() + minutesToAdd * 60 * 1000);
+        const now = new Date();
+        const nowMs = now.getTime();
+        let settled = session;
+
+        if (session.isPaused) {
+          const pausePolicy = await loadPausePolicy();
+          const settlement = await settlePausedSessionInDb(session, pausePolicy, now, {
+            syncRouter: false,
+          });
+          settled = settlement.session;
+        }
+
+        const baseRemainingSeconds = settled.isPaused
+          ? Math.max(0, settled.pausedRemainingSeconds || 0)
+          : Math.max(0, Math.floor((settled.endTime.getTime() - nowMs) / 1000));
+        const newEndTime = new Date(nowMs + (baseRemainingSeconds + minutesToAdd * 60) * 1000);
 
         await prisma.session.update({
-          where: { id: session.id },
+          where: { id: settled.id },
           data: {
+            startTime: settled.isPaused || !settled.isActive ? now : settled.startTime,
             endTime: newEndTime,
-            durationMinutes: session.durationMinutes + minutesToAdd,
+            durationMinutes: settled.durationMinutes + minutesToAdd,
             isActive: true,
             isPaused: false,
+            pausedRemainingSeconds: 0,
+            pausedAt: null,
+            pauseUsedSeconds: 0,
           },
         });
 

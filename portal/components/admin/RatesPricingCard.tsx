@@ -19,6 +19,10 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { DEFAULT_RATE_TIERS, RateTier } from '@/lib/rates';
 import { formatDuration } from '@/lib/utils';
+import {
+  MAX_PAUSE_MINUTES_CAP,
+  PRESET_MAX_PAUSE_OPTIONS,
+} from '@/lib/pause-policy-core';
 
 const PRESET_TRIAL_OPTIONS = ['5', '10', '15', '30', '60'];
 
@@ -29,6 +33,8 @@ interface RatesPricingCardProps {
     free_trial_enabled?: string;
     free_trial_minutes?: string;
     allow_pause_time?: string;
+    max_pause_minutes?: string;
+    pause_limit_action?: string;
     auto_pause_on_disconnect?: string;
     auto_pause_grace_seconds?: string;
     auto_resume_on_reconnect?: string;
@@ -42,6 +48,8 @@ export function RatesPricingCard({ initialSettings, onSaveSuccess }: RatesPricin
     free_trial_enabled: initialSettings.free_trial_enabled || 'true',
     free_trial_minutes: initialSettings.free_trial_minutes || '5',
     allow_pause_time: initialSettings.allow_pause_time || 'true',
+    max_pause_minutes: initialSettings.max_pause_minutes || '0',
+    pause_limit_action: initialSettings.pause_limit_action || 'auto_resume',
     auto_pause_on_disconnect: initialSettings.auto_pause_on_disconnect || 'true',
     auto_pause_grace_seconds: initialSettings.auto_pause_grace_seconds || '60',
     auto_resume_on_reconnect: initialSettings.auto_resume_on_reconnect || 'true',
@@ -50,6 +58,13 @@ export function RatesPricingCard({ initialSettings, onSaveSuccess }: RatesPricin
   const [isCustomTrial, setIsCustomTrial] = useState<boolean>(() => {
     const currentMin = String(initialSettings.free_trial_minutes || '5');
     return !PRESET_TRIAL_OPTIONS.includes(currentMin);
+  });
+
+  const [isCustomMaxPause, setIsCustomMaxPause] = useState<boolean>(() => {
+    const currentMax = String(initialSettings.max_pause_minutes || '0');
+    return !PRESET_MAX_PAUSE_OPTIONS.includes(
+      currentMax as (typeof PRESET_MAX_PAUSE_OPTIONS)[number]
+    );
   });
 
   const [rateTiers, setRateTiers] = useState<RateTier[]>(() => {
@@ -107,9 +122,20 @@ export function RatesPricingCard({ initialSettings, onSaveSuccess }: RatesPricin
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
     setSuccessMsg(null);
     setErrorMsg(null);
+
+    if (formData.allow_pause_time === 'true' && isCustomMaxPause) {
+      const parsedMax = Number.parseInt(formData.max_pause_minutes, 10);
+      if (!Number.isFinite(parsedMax) || parsedMax < 1 || parsedMax > MAX_PAUSE_MINUTES_CAP) {
+        setErrorMsg(
+          `Custom maximum pause duration must be between 1 and ${MAX_PAUSE_MINUTES_CAP} minutes.`
+        );
+        return;
+      }
+    }
+
+    setIsLoading(true);
 
     try {
       const res = await fetch('/api/admin/settings', {
@@ -121,6 +147,8 @@ export function RatesPricingCard({ initialSettings, onSaveSuccess }: RatesPricin
           free_trial_enabled: formData.free_trial_enabled,
           free_trial_minutes: formData.free_trial_minutes,
           allow_pause_time: formData.allow_pause_time,
+          max_pause_minutes: formData.max_pause_minutes,
+          pause_limit_action: formData.pause_limit_action,
           auto_pause_on_disconnect: formData.auto_pause_on_disconnect,
           auto_pause_grace_seconds: formData.auto_pause_grace_seconds,
           auto_resume_on_reconnect: formData.auto_resume_on_reconnect,
@@ -478,6 +506,80 @@ export function RatesPricingCard({ initialSettings, onSaveSuccess }: RatesPricin
               </select>
               <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">
                 Automatically unpauses when phone re-associates with Wi-Fi.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-black dark:text-white mb-1.5">
+                Maximum Pause Duration (Per Session)
+              </label>
+              <div className="flex gap-2">
+                <select
+                  value={isCustomMaxPause ? 'custom' : formData.max_pause_minutes}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'custom') {
+                      setIsCustomMaxPause(true);
+                      if (formData.max_pause_minutes === '0') {
+                        setFormData({ ...formData, max_pause_minutes: '60' });
+                      }
+                    } else {
+                      setIsCustomMaxPause(false);
+                      setFormData({ ...formData, max_pause_minutes: val });
+                    }
+                  }}
+                  disabled={formData.allow_pause_time === 'false'}
+                  className="w-full bg-white dark:bg-[#1c241f] border-2 border-black rounded-xl px-3 py-2.5 text-xs text-black dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-neo-sm disabled:opacity-50"
+                >
+                  <option value="0">Unlimited (No Pause Limit)</option>
+                  <option value="15">15 Minutes</option>
+                  <option value="30">30 Minutes</option>
+                  <option value="60">1 Hour (Recommended)</option>
+                  <option value="120">2 Hours</option>
+                  <option value="240">4 Hours</option>
+                  <option value="360">6 Hours</option>
+                  <option value="720">12 Hours</option>
+                  <option value="1440">24 Hours (1 Day)</option>
+                  <option value="custom">Custom Minutes...</option>
+                </select>
+
+                {isCustomMaxPause && formData.allow_pause_time === 'true' && (
+                  <Input
+                    type="number"
+                    min={1}
+                    max={MAX_PAUSE_MINUTES_CAP}
+                    value={formData.max_pause_minutes}
+                    onChange={(e) => setFormData({ ...formData, max_pause_minutes: e.target.value })}
+                    placeholder="e.g. 90"
+                    className="w-28"
+                    required
+                  />
+                )}
+              </div>
+              <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">
+                Total cumulative pause time allowed per session. Resets when customer buys new time.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-black dark:text-white mb-1.5">
+                When Pause Limit Reached
+              </label>
+              <select
+                value={formData.pause_limit_action}
+                onChange={(e) => setFormData({ ...formData, pause_limit_action: e.target.value })}
+                disabled={formData.allow_pause_time === 'false' || formData.max_pause_minutes === '0'}
+                className="w-full bg-white dark:bg-[#1c241f] border-2 border-black rounded-xl px-3 py-2.5 text-xs text-black dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-neo-sm disabled:opacity-50"
+              >
+                <option value="auto_resume">Auto-Resume Countdown (Recommended)</option>
+                <option value="expire">Expire &amp; Forfeit Remaining Time</option>
+              </select>
+              <p className="mt-1 text-[10px] font-bold text-neutral-600 dark:text-[#b7c6c2]">
+                {formData.max_pause_minutes === '0'
+                  ? 'Disabled while Maximum Pause Duration is set to Unlimited.'
+                  : formData.pause_limit_action === 'expire'
+                  ? 'Unresumed paused sessions are forfeited when the pause budget runs out.'
+                  : 'Paused sessions automatically resume their countdown once the pause limit is reached.'}
               </p>
             </div>
           </div>

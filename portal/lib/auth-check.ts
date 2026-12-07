@@ -1,6 +1,11 @@
 import { prisma, ensureSqlitePragmas } from './prisma';
 import { getMacFromIp } from './arp';
 import { authorizeClientMac, deauthorizeClientMac } from './daemon';
+import {
+  computeResumePauseUsedSeconds,
+  loadPausePolicy,
+  settlePausedSessionInDb,
+} from './pause-policy';
 import crypto from 'node:crypto';
 
 /**
@@ -68,10 +73,18 @@ export async function isClientAuthenticated(
 
     const now = new Date();
 
-    // Load auto-resume setting (defaults to true)
-    const autoResumeSetting = await prisma.setting.findUnique({
-      where: { key: 'auto_resume_on_reconnect' },
-    }).catch(() => null);
+    // Load auto-resume setting (defaults to true) & pause limit policy
+    const [autoResumeSetting, pausePolicy] = await Promise.all([
+      prisma.setting.findUnique({
+        where: { key: 'auto_resume_on_reconnect' },
+      }).catch(() => null),
+      loadPausePolicy().catch(() => ({
+        allowPauseTime: true,
+        maxPauseMinutes: 0,
+        maxPauseSeconds: 0,
+        pauseLimitAction: 'auto_resume' as const,
+      })),
+    ]);
     const autoResumeEnabled = autoResumeSetting?.value !== 'false';
 
     // 2. Check for Paused Session directly by current MAC
@@ -83,6 +96,36 @@ export async function isClientAuthenticated(
       },
       orderBy: { updatedAt: 'desc' },
     });
+
+    if (pausedSession) {
+      const settlement = await settlePausedSessionInDb(pausedSession, pausePolicy, now, {
+        syncRouter: true,
+        clientIp,
+      });
+
+      if (settlement.outcome === 'expired') {
+        pausedSession = null;
+      } else if (settlement.outcome === 'auto_resumed') {
+        let resumedSession = settlement.session;
+        if (!resumedSession.sessionToken) {
+          const generatedToken = crypto.randomUUID();
+          resumedSession = await prisma.session.update({
+            where: { id: resumedSession.id },
+            data: { sessionToken: generatedToken },
+          });
+        }
+        return {
+          isAuthenticated: true,
+          isPaused: false,
+          macAddress,
+          remainingSeconds: settlement.remainingSeconds,
+          session: resumedSession,
+          sessionToken: resumedSession.sessionToken,
+        };
+      } else {
+        pausedSession = settlement.session;
+      }
+    }
 
     if (pausedSession && pausedSession.pausedRemainingSeconds > 0) {
       if (!pausedSession.sessionToken) {
@@ -97,6 +140,7 @@ export async function isClientAuthenticated(
       if (autoResumeEnabled) {
         const newEndTime = new Date(now.getTime() + pausedSession.pausedRemainingSeconds * 1000);
         const remainingMinutes = Math.max(1, Math.ceil(pausedSession.pausedRemainingSeconds / 60));
+        const pauseUsedSeconds = computeResumePauseUsedSeconds(pausedSession, now);
 
         const resumedSession = await prisma.session.update({
           where: { id: pausedSession.id },
@@ -105,6 +149,8 @@ export async function isClientAuthenticated(
             startTime: now,
             endTime: newEndTime,
             pausedRemainingSeconds: 0,
+            pausedAt: null,
+            pauseUsedSeconds,
             ipAddress: clientIp,
           },
         });
@@ -202,6 +248,56 @@ export async function isClientAuthenticated(
 
       if (tokenSession) {
         const oldMac = tokenSession.macAddress;
+
+        if (tokenSession.isPaused) {
+          const settlement = await settlePausedSessionInDb(tokenSession, pausePolicy, now, {
+            syncRouter: true,
+            clientIp,
+          });
+
+          if (settlement.outcome === 'expired') {
+            if (oldMac && oldMac.toLowerCase() !== macAddress.toLowerCase()) {
+              deauthorizeClientMac(oldMac).catch(() => {});
+            }
+            return { isAuthenticated: false, macAddress, remainingSeconds: 0 };
+          }
+
+          if (settlement.outcome === 'auto_resumed') {
+            if (oldMac.toLowerCase() !== macAddress.toLowerCase()) {
+              console.log(`[MAC MIGRATION] Migrating session ${tokenSession.id} from ${oldMac} -> ${macAddress} (IP: ${clientIp})`);
+              deauthorizeClientMac(oldMac).catch((err) => {
+                console.warn('[MAC MIGRATION] Notice deauthorizing old MAC:', err);
+              });
+            }
+
+            const migratedResumed = await prisma.session.update({
+              where: { id: tokenSession.id },
+              data: {
+                macAddress,
+                ipAddress: clientIp,
+              },
+            });
+
+            const remainingMinutes = Math.max(1, Math.ceil(settlement.remainingSeconds / 60));
+            authorizeClientMac(macAddress, remainingMinutes, clientIp, {
+              isNewSession: false,
+              notify: false,
+              amount: 0,
+            }).catch((err) => {
+              console.warn('[MAC MIGRATION] Notice authorizing auto-resumed MAC:', err);
+            });
+
+            return {
+              isAuthenticated: true,
+              isPaused: false,
+              macAddress,
+              remainingSeconds: settlement.remainingSeconds,
+              session: migratedResumed,
+              sessionToken: migratedResumed.sessionToken,
+            };
+          }
+        }
+
         if (oldMac.toLowerCase() !== macAddress.toLowerCase()) {
           console.log(`[MAC MIGRATION] Migrating session ${tokenSession.id} from ${oldMac} -> ${macAddress} (IP: ${clientIp})`);
           // Immediately deauthorize the old MAC on OpenWrt so it doesn't leave an open internet hole on the old SSID
@@ -223,6 +319,7 @@ export async function isClientAuthenticated(
           if (autoResumeEnabled && migratedSession.pausedRemainingSeconds > 0) {
             const newEndTime = new Date(now.getTime() + migratedSession.pausedRemainingSeconds * 1000);
             const remainingMinutes = Math.max(1, Math.ceil(migratedSession.pausedRemainingSeconds / 60));
+            const pauseUsedSeconds = computeResumePauseUsedSeconds(migratedSession, now);
 
             const resumedSession = await prisma.session.update({
               where: { id: migratedSession.id },
@@ -231,6 +328,8 @@ export async function isClientAuthenticated(
                 startTime: now,
                 endTime: newEndTime,
                 pausedRemainingSeconds: 0,
+                pausedAt: null,
+                pauseUsedSeconds,
               },
             });
 

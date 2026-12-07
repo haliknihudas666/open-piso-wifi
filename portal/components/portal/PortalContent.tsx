@@ -158,6 +158,11 @@ export function PortalContent({
     sessionData?.bannerMessage || 'Fast & Affordable High-Speed Wi-Fi for everyone.';
   const announcement = sessionData?.announcement;
   const allowPauseTime = sessionData?.allowPauseTime ?? true;
+  const maxPauseMinutes = sessionData?.maxPauseMinutes ?? 0;
+  const pauseLimitAction = sessionData?.pauseLimitAction ?? 'auto_resume';
+  const pauseRemainingBudgetSeconds = sessionData?.pauseRemainingBudgetSeconds ?? null;
+  const pauseExpiresAt = sessionData?.pauseExpiresAt ?? null;
+  const canPauseNow = sessionData?.canPauseNow ?? allowPauseTime;
   const eligibleForFreeTrial = isSimSession ? false : (sessionData?.eligibleForFreeTrial ?? false);
   const freeTrialMinutes = sessionData?.freeTrialMinutes || 5;
   const showCoinSimulator = Boolean(
@@ -356,6 +361,11 @@ export function PortalContent({
           isPaused={isPaused}
           isVip={isVip}
           allowPauseTime={allowPauseTime}
+          maxPauseMinutes={maxPauseMinutes}
+          pauseLimitAction={pauseLimitAction}
+          pauseRemainingBudgetSeconds={pauseRemainingBudgetSeconds}
+          pauseExpiresAt={pauseExpiresAt}
+          canPauseNow={canPauseNow}
           onSessionExpired={() => {
             mutateSession();
           }}

@@ -7,6 +7,11 @@ import {
   deauthorizeClientMac,
   triggerDaemonStormShield,
 } from '@/lib/daemon';
+import {
+  computeResumePauseUsedSeconds,
+  parsePausePolicyFromMap,
+  settlePausedSessionInDb,
+} from '@/lib/pause-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,11 +65,14 @@ export async function POST(request: NextRequest) {
     const scanOk = body.scanOk === true;
     const daemonReportedStorm = body.stormShieldActive === true;
 
-    // Load auto-pause, auto-resume, and Storm Shield settings
+    // Load auto-pause, auto-resume, pause-limit, and Storm Shield settings
     const settings = await prisma.setting.findMany({
       where: {
         key: {
           in: [
+            'allow_pause_time',
+            'max_pause_minutes',
+            'pause_limit_action',
             'auto_pause_on_disconnect',
             'auto_pause_grace_seconds',
             'auto_resume_on_reconnect',
@@ -75,6 +83,7 @@ export async function POST(request: NextRequest) {
     });
     const settingsMap = new Map(settings.map((s) => [s.key, s.value]));
 
+    const pausePolicy = parsePausePolicyFromMap(settingsMap);
     const autoPauseEnabled = settingsMap.get('auto_pause_on_disconnect') !== 'false';
     const graceSeconds = Math.max(15, parseInt(settingsMap.get('auto_pause_grace_seconds') || '60', 10));
     const autoResumeEnabled = settingsMap.get('auto_resume_on_reconnect') !== 'false';
@@ -203,6 +212,30 @@ export async function POST(request: NextRequest) {
       console.log(`[SESSION EXPIRED] Device ${exp.macAddress} time ran out. Revoked from OpenWrt and Wi-Fi station kicked.`);
     }
 
+    // 1b. ENFORCE CUMULATIVE PAUSE DURATION LIMITS (Unconditional — runs even if auto-pause on disconnect is disabled)
+    let pauseLimitExpiredCount = 0;
+    let pauseLimitResumedCount = 0;
+    if (pausePolicy.maxPauseSeconds > 0) {
+      const pausedSessionsForLimit = await prisma.session.findMany({
+        where: {
+          isActive: true,
+          isPaused: true,
+        },
+      });
+
+      for (const pausedSession of pausedSessionsForLimit) {
+        const settlement = await settlePausedSessionInDb(pausedSession, pausePolicy, now, {
+          syncRouter: true,
+        });
+        if (settlement.outcome === 'expired') {
+          pauseLimitExpiredCount++;
+          disconnectedTimers.delete(normalizeMac(pausedSession.macAddress).toLowerCase());
+        } else if (settlement.outcome === 'auto_resumed') {
+          pauseLimitResumedCount++;
+        }
+      }
+    }
+
     const validActiveSessions = preSyncValidSessions;
     const validMacSet = new Set(validActiveSessions.map((s) => normalizeMac(s.macAddress).toLowerCase()));
 
@@ -221,6 +254,14 @@ export async function POST(request: NextRequest) {
       // Detect Disconnect & Grace Period for unpaused sessions
       for (const session of validActiveSessions) {
         const normMac = normalizeMac(session.macAddress).toLowerCase();
+        const pauseBudgetExhausted =
+          pausePolicy.maxPauseSeconds > 0 &&
+          (session.pauseUsedSeconds ?? 0) >= pausePolicy.maxPauseSeconds;
+
+        if (pauseBudgetExhausted) {
+          disconnectedTimers.delete(normMac);
+          continue;
+        }
 
         if (!currentAssociatedMacs.has(normMac)) {
           if (!disconnectedTimers.has(normMac)) {
@@ -241,6 +282,7 @@ export async function POST(request: NextRequest) {
                   data: {
                     isPaused: true,
                     pausedRemainingSeconds: remainingSeconds,
+                    pausedAt: now,
                   },
                 });
 
@@ -277,6 +319,7 @@ export async function POST(request: NextRequest) {
           if (currentAssociatedMacs.has(normMac)) {
             const newEndTime = new Date(nowMs + session.pausedRemainingSeconds * 1000);
             const remainingMinutes = Math.max(1, Math.ceil(session.pausedRemainingSeconds / 60));
+            const newPauseUsedSeconds = computeResumePauseUsedSeconds(session, now);
 
             await prisma.session.update({
               where: { id: session.id },
@@ -285,6 +328,8 @@ export async function POST(request: NextRequest) {
                 startTime: now,
                 endTime: newEndTime,
                 pausedRemainingSeconds: 0,
+                pausedAt: null,
+                pauseUsedSeconds: newPauseUsedSeconds,
               },
             });
 
@@ -323,6 +368,8 @@ export async function POST(request: NextRequest) {
       associatedStationsCount: currentAssociatedMacs.size,
       activeSessionsCount: validActiveSessions.length,
       expiredCleanedCount: expiredCount,
+      pauseLimitExpiredCount,
+      pauseLimitResumedCount,
       pausedCount,
       resumedCount,
       pendingDisconnectTimers: disconnectedTimers.size,
