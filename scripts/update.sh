@@ -50,12 +50,17 @@ RELEASE_TARBALL="piso-wifi-release.tar.gz"
 # ARGUMENT PARSING & GITHUB TOKEN DISCOVERY
 # ------------------------------------------------------------------------------
 FORCE_UPDATE=false
+USE_LOCAL=false
 CLI_TOKEN=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --force|-f)
             FORCE_UPDATE=true
+            shift
+            ;;
+        --local|-l)
+            USE_LOCAL=true
             shift
             ;;
         --token|-t)
@@ -316,7 +321,7 @@ TEMP_TARBALL="/tmp/${RELEASE_TARBALL}"
 TEMP_SHA="/tmp/${SHA_FILENAME}"
 rm -f "$TEMP_TARBALL" "$TEMP_SHA"
 
-if [ -f "$ROOT_DIR/dist/${RELEASE_TARBALL}" ]; then
+if [ "$USE_LOCAL" = true ] && [ -f "$ROOT_DIR/dist/${RELEASE_TARBALL}" ]; then
     echo -e "--> Using local distribution package: $ROOT_DIR/dist/${RELEASE_TARBALL}"
     cp "$ROOT_DIR/dist/${RELEASE_TARBALL}" "$TEMP_TARBALL"
     [ -f "$ROOT_DIR/dist/${SHA_FILENAME}" ] && cp "$ROOT_DIR/dist/${SHA_FILENAME}" "$TEMP_SHA"
@@ -326,6 +331,9 @@ elif [ -f "/tmp/${RELEASE_TARBALL}.manual" ]; then
     [ -f "/tmp/${SHA_FILENAME}.manual" ] && cp -f "/tmp/${SHA_FILENAME}.manual" "$TEMP_SHA"
     [ -f "/tmp/${SHA_FILENAME}" ] && [ ! -f "$TEMP_SHA" ] && cp -f "/tmp/${SHA_FILENAME}" "$TEMP_SHA"
 else
+    if [ -f "$ROOT_DIR/dist/${RELEASE_TARBALL}" ]; then
+        echo -e "${YELLOW}--> Notice: Ignoring local dist/${RELEASE_TARBALL} in favor of GitHub Releases (pass --local to use it).${NC}"
+    fi
     DOWNLOAD_SUCCESS=false
 
     # 1. Direct public release download (Primary for public repositories; prefer pinned LATEST_TAG)
@@ -546,6 +554,8 @@ if command -v sqlite3 >/dev/null 2>&1 && [ -f "$TARGET_PORTAL/prisma/dev.db" ]; 
     sqlite3 "$DB_PATH" 'ALTER TABLE "Session" ADD COLUMN "transferCode" TEXT;' 2>/dev/null || true
     sqlite3 "$DB_PATH" 'CREATE UNIQUE INDEX IF NOT EXISTS "Session_transferCode_key" ON "Session"("transferCode");' 2>/dev/null || true
     sqlite3 "$DB_PATH" 'CREATE INDEX IF NOT EXISTS "Session_transferCode_idx" ON "Session"("transferCode");' 2>/dev/null || true
+    sqlite3 "$DB_PATH" 'ALTER TABLE "Session" ADD COLUMN "pausedAt" DATETIME;' 2>/dev/null || true
+    sqlite3 "$DB_PATH" 'ALTER TABLE "Session" ADD COLUMN "pauseUsedSeconds" INTEGER NOT NULL DEFAULT 0;' 2>/dev/null || true
 
     sqlite3 "$DB_PATH" 'ALTER TABLE "Voucher" ADD COLUMN "isRevoked" BOOLEAN NOT NULL DEFAULT false;' 2>/dev/null || true
     sqlite3 "$DB_PATH" 'ALTER TABLE "Voucher" ADD COLUMN "revokedAt" DATETIME;' 2>/dev/null || true

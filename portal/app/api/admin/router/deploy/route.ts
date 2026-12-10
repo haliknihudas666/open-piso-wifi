@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import os from 'node:os';
 import path from 'node:path';
 import { requireAdmin } from '@/lib/admin-auth';
 
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
     const rootDir = path.resolve(process.cwd(), '..');
     const deployScript = path.join(rootDir, 'scripts', 'deploy-router.sh');
 
-    if (process.platform !== 'linux') {
+    if (os.platform() !== 'linux') {
       return NextResponse.json({
         success: true,
         message: 'OpenWrt router deployment simulated in development environment.',

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { exec } from 'node:child_process';
+import os from 'node:os';
 import { rebootOpenWrtRouter, flushRouterSessions } from '@/lib/daemon';
 import { prisma, ensureSqlitePragmas } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/admin-auth';
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
       }
 
       case 'reboot_rpi': {
-        if (process.platform === 'linux') {
+        if (os.platform() === 'linux') {
           // Trigger safe system reboot after 2 seconds
           exec('sleep 2 && sudo reboot');
           return NextResponse.json({ success: true, message: 'Raspberry Pi is rebooting now...' });
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
       }
 
       case 'restart_services': {
-        if (process.platform === 'linux') {
+        if (os.platform() === 'linux') {
           exec('sleep 1 && sudo systemctl restart pisowifi-daemon.service && sudo systemctl restart pisowifi-portal.service');
           return NextResponse.json({ success: true, message: 'Restarting daemon and portal services...' });
         }

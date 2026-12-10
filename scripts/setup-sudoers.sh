@@ -31,7 +31,7 @@ sudo mkdir -p /etc/sudoers.d
 
 sudo tee /etc/sudoers.d/openpisowifi > /dev/null << EOF
 # OpenPisoWifi least-privilege passwordless sudo permissions for service management & OTA updates
-${CURRENT_USER} ALL=(ALL) NOPASSWD: /bin/systemctl restart pisowifi-portal.service, /usr/bin/systemctl restart pisowifi-portal.service, /bin/systemctl restart pisowifi-daemon.service, /usr/bin/systemctl restart pisowifi-daemon.service, /bin/systemctl daemon-reload, /usr/bin/systemctl daemon-reload, /sbin/reboot, /usr/sbin/reboot, ${ROOT_DIR}/scripts/update.sh, /bin/bash ${ROOT_DIR}/scripts/update.sh, /usr/bin/bash ${ROOT_DIR}/scripts/update.sh
+${CURRENT_USER} ALL=(ALL) NOPASSWD: /bin/systemctl restart pisowifi-portal.service, /usr/bin/systemctl restart pisowifi-portal.service, /bin/systemctl restart pisowifi-daemon.service, /usr/bin/systemctl restart pisowifi-daemon.service, /bin/systemctl daemon-reload, /usr/bin/systemctl daemon-reload, /sbin/reboot, /usr/sbin/reboot, ${ROOT_DIR}/scripts/update.sh, /bin/bash ${ROOT_DIR}/scripts/update.sh, /usr/bin/bash ${ROOT_DIR}/scripts/update.sh, ${ROOT_DIR}/scripts/update.sh --force, /bin/bash ${ROOT_DIR}/scripts/update.sh --force, /usr/bin/bash ${ROOT_DIR}/scripts/update.sh --force
 EOF
 
 sudo chmod 0440 /etc/sudoers.d/openpisowifi

@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
 
   const rootDir = path.resolve(process.cwd(), '..');
   const updateScript = path.join(rootDir, 'scripts', 'update.sh');
-  const isLinux = process.platform === 'linux';
+  const isLinux = os.platform() === 'linux';
 
   globalUpdateState = {
     status: 'updating',
@@ -143,20 +143,34 @@ export async function POST(req: NextRequest) {
     let spawnArgs = scriptArgs;
 
     if (process.getuid?.() !== 0) {
+      let sudoRules = '';
+      try {
+        sudoRules = execFileSync('sudo', ['-n', '-l'], { encoding: 'utf8', timeout: 2000 });
+      } catch {}
+
+      const hasNopasswdRule = (candidateCmd: string): boolean => {
+        for (const line of sudoRules.split(/\r?\n/)) {
+          const match = line.match(/\bNOPASSWD:\s*(.+)$/);
+          if (!match) continue;
+          const entries = match[1].split(',').map((entry) => entry.trim());
+          if (entries.includes('ALL') || entries.includes(candidateCmd)) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const scriptCmd = scriptArgs.join(' ');
       for (const bashBin of ['/bin/bash', '/usr/bin/bash']) {
-        try {
-          execFileSync('sudo', ['-n', '-l', bashBin, updateScript], { stdio: 'ignore', timeout: 2000 });
+        if (hasNopasswdRule(`${bashBin} ${scriptCmd}`)) {
           spawnCmd = 'sudo';
           spawnArgs = ['-n', bashBin, ...scriptArgs];
           break;
-        } catch {}
+        }
       }
-      if (spawnCmd === 'bash') {
-        try {
-          execFileSync('sudo', ['-n', '-l', updateScript], { stdio: 'ignore', timeout: 2000 });
-          spawnCmd = 'sudo';
-          spawnArgs = ['-n', ...scriptArgs];
-        } catch {}
+      if (spawnCmd === 'bash' && hasNopasswdRule(scriptCmd)) {
+        spawnCmd = 'sudo';
+        spawnArgs = ['-n', ...scriptArgs];
       }
     }
 
